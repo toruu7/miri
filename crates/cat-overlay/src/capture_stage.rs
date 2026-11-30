@@ -2,6 +2,7 @@ use crate::logging::log_info;
 use pet_core::{BackdropMode, CatProfile, Rgb8, SimSnapshot};
 use pet_render::{RenderOptions, Renderer};
 use std::mem::size_of;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::core::{PCWSTR, w};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -23,12 +24,12 @@ pub struct CaptureStageWindow {
     closed_by_user: bool,
 }
 
-static mut STAGE_CLOSED_FLAG: bool = false;
+static STAGE_CLOSED_FLAG: AtomicBool = AtomicBool::new(false);
 
 impl CaptureStageWindow {
     pub fn open() -> Option<Self> {
+        STAGE_CLOSED_FLAG.store(false, Ordering::Release);
         unsafe {
-            STAGE_CLOSED_FLAG = false;
             let hinst: HINSTANCE = GetModuleHandleW(PCWSTR::null()).unwrap_or_default().into();
             let class_name = w!("DesktopCatCaptureStage");
             let wc = WNDCLASSEXW {
@@ -70,10 +71,8 @@ impl CaptureStageWindow {
     }
 
     pub fn was_closed_by_user(&mut self) -> bool {
-        unsafe {
-            if STAGE_CLOSED_FLAG {
-                self.closed_by_user = true;
-            }
+        if STAGE_CLOSED_FLAG.load(Ordering::Acquire) {
+            self.closed_by_user = true;
         }
         self.closed_by_user
     }
@@ -174,7 +173,7 @@ unsafe extern "system" fn capture_stage_wndproc(
     lparam: LPARAM,
 ) -> LRESULT {
     if msg == WM_CLOSE {
-        STAGE_CLOSED_FLAG = true;
+        STAGE_CLOSED_FLAG.store(true, Ordering::Release);
         return LRESULT(0);
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)

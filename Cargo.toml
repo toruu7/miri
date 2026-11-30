@@ -10,8 +10,12 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.91"
 authors = ["toru"]
 license = "MIT"
+description = "Low-overhead pure-CPU 2.5D Windows desktop cat companion"
+repository = "https://github.com/toruu7/miri"
+readme = "README.md"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

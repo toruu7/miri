@@ -8,7 +8,10 @@ fn main() {
         .join("app.manifest")
         .to_string_lossy()
         .replace('\\', "/");
-    let _ = std::fs::write(&rc_path, format!("1 24 \"{manifest_abs}\"\n"));
+    if let Err(e) = std::fs::write(&rc_path, format!("1 24 \"{manifest_abs}\"\n")) {
+        println!("cargo:warning=failed to write generated app.rc: {e}");
+        return;
+    }
 
     let candidates = ["windres", "x86_64-w64-mingw32-windres"];
     for tool in candidates {
@@ -22,4 +25,5 @@ fn main() {
             }
         }
     }
+    println!("cargo:warning=windres not found; PerMonitorV2 app.manifest was not embedded");
 }

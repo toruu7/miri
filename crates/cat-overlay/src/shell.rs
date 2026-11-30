@@ -278,8 +278,8 @@ impl HelperShell {
             if !monitors.is_empty() {
                 if let Ok(sub) = CreatePopupMenu() {
                     for (i, m) in monitors.iter().enumerate().take(16) {
-                        let prim = if m.is_primary { " Primary," } else { "" };
-                        let lbl = format!("Display {} ({prim} {}x{})", i + 1, m.width, m.height);
+                        let prim = if m.is_primary { "Primary, " } else { "" };
+                        let lbl = format!("Display {} ({}{}x{})", i + 1, prim, m.width, m.height);
                         let is_cur = m.device_name.eq_ignore_ascii_case(current_monitor);
                         append_item(sub, CMD_MONITOR_BASE + i as u32, &lbl, is_cur);
                     }

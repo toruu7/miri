@@ -1,47 +1,128 @@
-# Desktop Cat Companion (Windows 2.5D)
+# Desktop Cat Companion (`miri`)
 
-A personal, low-overhead Windows 10/11 desktop companion inspired by LittleOne. Built in Rust with a pure-CPU 2.5D vector renderer (`tiny-skia`), native Win32 `UpdateLayeredWindowIndirect` compositing, zero GPU/UIA DLL imports in the resident overlay, and a separate on-demand Cat Designer (`cat-designer.exe`).
+A lightweight, pure-CPU 2.5D desktop cat companion for Windows 10/11 written in Rust. Your cat types along with you, tracks your mouse cursor, purrs when you scratch its head, curls up to sleep when you're idle, and protects your screen with built-in privacy modes — all with zero GPU or UIAutomation overhead.
+
+![Desktop Cat Companion Showcase](docs/screenshots/showcase.png)
+
+## Download & Run (Windows 10/11)
+
+1. Download the latest **`miri-v*-windows-x86_64.zip`** from [**GitHub Releases**](https://github.com/toruu7/miri/releases/latest).
+2. Extract **all files into the same folder** (`cat-overlay.exe` and `cat-designer.exe` must live in the same directory).
+3. Double-click **`cat-overlay.exe`**. The cat will appear on your screen and add an icon to the Windows system tray.
+
+> **SmartScreen note:** Releases are currently unsigned open-source builds, so Windows Defender SmartScreen may display a prompt on first launch (*More info → Run anyway*). You can verify the download checksum or [build from source](#building-from-source) at any time.
+
+---
+
+## Highlights
+
+- **Pure-CPU 2.5D Vector Renderer (`tiny-skia`):** Crisp cel-shaded vector animation with Win32 layered compositing (`UpdateLayeredWindowIndirect`), adaptive dark-coat rim highlights, and **zero GPU or UIAutomation DLL imports**.
+- **Near-Zero Idle Footprint (`0 wakeups/sec`):** Automatically steps down across 4 pacing tiers (`60 FPS` → `24 FPS` → `12 FPS` → `0 FPS` parked sleep) once your input goes idle.
+- **Privacy by Construction:**
+  - **Zone-Anonymized Typing (default):** Shows natural side-matched paw rhythm on the keyboard without revealing which exact keys you press.
+  - **Privacy Tail Curtain (`Ctrl+Alt+P`):** Curls the cat's fluffy tail over the keyboard with politely averted eyes, suppresses pop-ups, and pauses key tracking. Also triggers automatically when locking Windows or focusing recognized password managers when **Privacy Heuristics** are enabled.
+  - **Showcase Mode (opt-in):** Enable in Cat Designer or the tray menu for exact 1:1 key highlights, printed keycap legends, and floating key pop-ups.
+- **15 Built-In Coat Presets + Cat Designer:** Switch between *Midnight, Luna, Mochi, Pepper, Marmalade, Siamese, Calico, Tortie, Ginger Tabby, Russian Blue, Cream Puff, Oreo, Bengal, Snowshoe,* and *Sakura* — or customize any coat, eye pair (including heterochromia), whiskers, keyboard, and mouse in **Cat Designer**.
+- **Multi-Monitor & Streamer Ready:**
+  - Tray submenus for **Move to Monitor**, **Snap Position** (corners), **Scale** (`Mini 0.6x`, `Small 0.85x`, `Normal 1.0x`, `Large 1.5x`), and **Auto-Start on Login**.
+  - **OBS Capture Stage:** Optional non-topmost standard window with configurable chroma-key backdrop color for clean OBS Window/Game Capture.
+  - **Fullscreen Auto-Hide:** Automatically hides when a fullscreen app or game runs on the same monitor (configurable to *Same Monitor*, *Any Monitor*, or *Disabled*).
+
+---
+
+## Controls & Shortcuts
+
+### Mouse Interactions
+- **Drag to Move** *(when unlocked)*: Left-drag anywhere on the cat or desk to reposition across any monitor. Positions are remembered per monitor.
+- **Head Scratching:** Rub the pointer back and forth over the cat's head to make it lean into the touch, flatten its ear, squint, and blush. Works **both when unlocked and while Click-Through Lock is active** (paused if opacity `< 0.15` or Privacy Mode is active).
+- **Menu:** Right-click the cat *(when unlocked)* or click the **system tray icon** to switch presets, snap corners, change monitors/scale, toggle privacy/capture stage, or open **Cat Designer**.
+
+### Global Hotkeys
+
+| Default Hotkey | Action | Details |
+| :--- | :--- | :--- |
+| `Ctrl+Alt+L` | **Toggle Click-Through Lock** | Passes mouse clicks through to apps behind the cat (disables dragging and right-click on the cat; hover head-scratching stays active). Opacity below `0.15` also locks click-through automatically. |
+| `Ctrl+Alt+P` | **Toggle Privacy Mode** | Curls tail over keyboard, averts eyes, hides floating pop-ups, and masks live key/mouse tracking. |
+| `Ctrl+Alt+D` | **Open Cat Designer** | Launches `cat-designer.exe` (`0 MB` retained RAM once closed). |
+
+> **Rescue Escape Hatch:** If you ever lose the cat off-screen, lock click-through, or make it nearly invisible, simply launch **`cat-overlay.exe`** a second time. It unlocks click-through, restores opacity to `1.0` if below `0.25`, clamps the overlay onto a visible screen area, and opens Cat Designer.
+
+---
+
+## Cat Designer (`cat-designer.exe`)
+
+Launch **Cat Designer** from the tray menu or with `Ctrl+Alt+D` to preview poses live, customize fur & marking patterns, adjust keyboard/mouse themes, configure privacy/opacity/scale/fullscreen-hide behavior, or inspect diagnostics. Closing Designer exits its process completely so zero UI memory stays resident.
+
+![Desktop Cat Designer](docs/screenshots/cat-designer.png)
+
+---
+
+## Configuration & Data Paths
+
+Settings and custom profiles are stored under your Windows user profile:
+
+- **Config:** `%APPDATA%\DesktopCat\config.json`
+- **Custom Profiles:** `%APPDATA%\DesktopCat\profiles\<uuid>.json`
+- **Rolling Logs:** `%LOCALAPPDATA%\DesktopCat\logs\overlay.log` *(redacted: never logs keycodes, typed characters, or window titles)*
+
+### Common `config.json` Options
+
+| Key | Type / Values | Description |
+| :--- | :--- | :--- |
+| `active_profile_id` | `"builtin:midnight"`, `"user:<uuid>"` | Active cat coat & peripheral profile. |
+| `scale` | `0.4` – `2.4` (default `1.0`) | Window scale factor. |
+| `opacity` | `0.05` – `1.0` (default `1.0`) | Overlay transparency (`< 0.15` forces click-through). |
+| `click_through_locked` | `bool` | Whether mouse clicks pass through the overlay. |
+| `showcase_mode` | `bool` | Show exact key highlights instead of Zone-Anonymized typing. |
+| `show_floating_popups` | `bool` | Float pressed keycap badges (requires `showcase_mode`). |
+| `game_hide_scope` | `"same_monitor"`, `"any_monitor"`, `"disabled"` | When fullscreen apps suppress the overlay. |
+| `game_process_allowlist` / `game_process_denylist` | `string[]` (process `.exe` names) | Override fullscreen auto-hide behavior per process. |
+| `privacy_heuristics_enabled` | `bool` | Auto-enable Privacy Mode on password/credential managers. |
+| `capture_stage_enabled` | `bool` | Open the non-topmost OBS Capture Stage window. |
+| `chroma_key_color` | `[r, g, b]` | Backdrop color for OBS Capture Stage. |
+| `hotkeys` | `{ toggle_click_through, toggle_privacy, open_designer }` | Global hotkeys supporting `Ctrl`/`Alt`/`Shift` + `A–Z` or `0–9` (e.g. `"Ctrl+Alt+L"`). |
+
+---
 
 ## Architecture
 
 | Crate / Binary | Role | Dependencies |
 | :--- | :--- | :--- |
-| `crates/pet-core` | Pure-Rust simulation, 2.5D projection, 65% cat-facing keymap, 4-stage pacing (`60/24/12/0 FPS`), privacy state planes, 15 built-in presets, versioned schemas | `serde`, `serde_json` (zero OS/GUI deps) |
-| `crates/pet-render` | Pure-Rust 8-pass 2.5D vector renderer (`tiny-skia`), static desk/keyboard sprite caching, `Mask` coat markings, contrast-adaptive dark-coat rim outlines, geometric vector keycap font | `pet-core`, `tiny-skia` (zero OS/GUI deps) |
-| `crates/cat-overlay` | Resident Windows overlay (`cat-overlay.exe`): `UpdateLayeredWindowIndirect` dirty rects, `CreateWaitableTimerExW` pacing (zero `timeBeginPeriod`), dedicated `HWND_MESSAGE` Raw Input thread (`GetRawInputBuffer` + `RIDEV_REMOVE`), same-monitor fullscreen auto-hide, OBS Capture Stage window, invisible helper HWND (tray, hotkeys, `TaskbarCreated`, KB135788-safe menus), SID-locked Named Pipe server | `pet-core`, `pet-render`, `windows` (zero GPU/UIA DLLs) |
-| `crates/cat-designer` | Ephemeral Windows GUI (`cat-designer.exe`): CPU-rendered `egui` + embedded `pet-render` preview over Named Pipe IPC (0 MB retained memory when closed; offline draft recovery on disconnect) | `pet-core`, `pet-render`, `egui`, `windows` (zero GPU DLLs) |
+| [`crates/pet-core`](crates/pet-core) | Pure-Rust simulation, 2.5D rig projection, 65% cat-facing keymap, 4-stage pacing (`60/24/12/0 FPS`), privacy state machine, 15 presets, versioned schemas | `serde`, `serde_json` *(zero OS/GUI deps)* |
+| [`crates/pet-render`](crates/pet-render) | Pure-Rust 8-pass 2.5D vector renderer (`tiny-skia`), static desk/keyboard sprite caching, `Mask` coat markings, contrast-adaptive rim outlines, embedded geometric keycap font | `pet-core`, `tiny-skia` *(zero OS/GUI deps)* |
+| [`crates/cat-overlay`](crates/cat-overlay) | Resident Windows overlay (`cat-overlay.exe`): dirty-rect layered compositing, waitable-timer pacing, dedicated `HWND_MESSAGE` Raw Input thread, multi-monitor positioning, fullscreen auto-hide, OBS Capture Stage, tray shell, SID-locked Named Pipe server | `pet-core`, `pet-render`, `windows` *(zero GPU/UIA DLLs)* |
+| [`crates/cat-designer`](crates/cat-designer) | Ephemeral Windows GUI (`cat-designer.exe`): CPU-rendered `egui` + embedded `pet-render` preview over Named Pipe IPC (`0 MB` when closed; offline edit fallback) | `pet-core`, `pet-render`, `egui`, `windows` *(zero GPU DLLs)* |
 
-## Quick Start
+---
+
+## Building from Source
+
+### Prerequisites (Windows)
+- **Rust `1.91+`** with the **`x86_64-pc-windows-gnu`** toolchain
+- **MinGW-w64 / LLVM-MinGW `windres`** on `PATH` *(used by `build.rs` to embed `PerMonitorV2` + `asInvoker` `app.manifest` resources into both binaries)*
 
 ```powershell
-# Ensure Rust GNU toolchain is on PATH
-$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+# Optional: ensure Rust GNU toolchain & windres are on PATH
+rustup default stable-x86_64-pc-windows-gnu
 
-# Run unit tests + golden PNG & black-cat contrast tests
+# Run workspace unit tests (exports 12 visual inspection PNGs to %TEMP%\desktop_cat_golden)
 cargo test --workspace
 
-# Build optimized release binaries
+# Build optimized release binaries (both .exe files must stay in the same folder)
 cargo build --release --workspace
 
-# Launch the resident desktop overlay
+# Launch the resident overlay
 Start-Process .\target\release\cat-overlay.exe
 ```
 
-## Controls & Defaults
+On non-Windows hosts (Linux/macOS), the pure-Rust core and renderer crates can still be built and tested directly:
 
-* **Unlocked mode (default on first launch):**
-  * **Left-drag** anywhere on the cat or desk to reposition (position-only move, saved per monitor).
-  * **Rub pointer back and forth over the cat's head** to pet it (eye squint + ear relax + squash rebound).
-  * **Right-click** the cat or click the system tray icon to open the menu or launch **Cat Designer**.
-* **Hotkeys (configurable in `%APPDATA%\DesktopCat\config.json`):**
-  * `Ctrl+Alt+L` — Toggle Click-Through Lock (disables dragging & head patting).
-  * `Ctrl+Alt+P` — Toggle Manual Privacy Mode (shuts eyes, curls tail over keyboard, suppresses pop-ups).
-  * `Ctrl+Alt+D` — Open **Cat Designer** (`cat-designer.exe`).
-* **Escape hatch:** Re-launching `cat-overlay.exe` while already running unlocks click-through, clamps the cat onto the primary monitor, and opens Cat Designer.
-* **Privacy by construction:** Default typing is **Zone-Anonymized** (side-matched paw rhythm without revealing exact key identity). Opt into **Showcase Mode** inside Cat Designer or the tray menu for exact 1:1 key lighting, keycap legends, and floating white keycap pop-ups.
-* **OBS Streaming:** Enable **OBS Capture Stage** to open a standard non-topmost `"Desktop Cat - Capture Stage"` window with configurable chroma-key backdrop (suspends fullscreen auto-hide while active).
+```sh
+cargo test -p pet-core -p pet-render
+```
 
-## Data & Diagnostics Paths
+---
 
-* Config & custom profiles: `%APPDATA%\DesktopCat\config.json` and `%APPDATA%\DesktopCat\profiles\<uuid>.json`
-* Redacted rolling logs (zero keycodes, characters, or window titles): `%LOCALAPPDATA%\DesktopCat\logs\overlay.log`
+## License
+
+MIT — see [LICENSE](LICENSE).
