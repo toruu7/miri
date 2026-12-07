@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod behavior_host;
 mod capture_stage;
 mod config_store;
 mod logging;
@@ -7,6 +8,7 @@ mod monitor;
 mod pipe_server;
 mod raw_input;
 mod shell;
+mod sound;
 mod surface;
 
 use capture_stage::CaptureStageWindow;
@@ -32,7 +34,7 @@ use shell::{
     CMD_OPEN_DESIGNER, CMD_PRESET_BASE, CMD_QUIT, CMD_RESET_POS, CMD_SCALE_LARGE, CMD_SCALE_MINI,
     CMD_SCALE_NORMAL, CMD_SCALE_SMALL, CMD_SNAP_BL, CMD_SNAP_BR, CMD_SNAP_TL, CMD_SNAP_TR,
     CMD_TOGGLE_AUTOSTART, CMD_TOGGLE_CAPTURE_STAGE, CMD_TOGGLE_LOCK, CMD_TOGGLE_POPUPS,
-    CMD_TOGGLE_PRIVACY, CMD_TOGGLE_SHOWCASE, CMD_USER_PROFILE_BASE, HOTKEY_ID_CLICK_THROUGH,
+    CMD_BEHAVIOR_BASE, CMD_TOGGLE_PRIVACY, CMD_TOGGLE_SHOWCASE, CMD_USER_PROFILE_BASE, HOTKEY_ID_CLICK_THROUGH,
     HOTKEY_ID_DESIGNER, HOTKEY_ID_PRIVACY, WM_APP_SUMMON_ESCAPE, WM_APP_TRAY,
 };
 use std::cell::RefCell;
@@ -337,6 +339,9 @@ fn main() {
     let config_watcher = ConfigWatcher::spawn(config_wake_ev);
 
     let mut sim = PetSim::default();
+    sim.set_behaviors(&store.config.behaviors);
+    sim.set_clock(behavior_host::wall_clock());
+    let mut sounds = sound::SoundPlayer::default();
     let mut active_profile = resolve_profile(&store.config.active_profile_id, &store.user_profiles);
     let mut preview_override: Option<CatProfile> = None;
     let mut pipe_session: Option<PipeSession> = None;
@@ -355,6 +360,7 @@ fn main() {
             backdrop: BackdropMode::Transparent,
             chroma_hard_edge: false,
             show_keycap_legends: store.config.showcase_mode && active_profile.peripherals.show_keycap_legends,
+            month: behavior_host::local_month(),
         },
     );
     HEAD_RECT_PX.with(|h| *h.borrow_mut() = hb0.head_rect_px);
@@ -495,6 +501,7 @@ fn main() {
             shell.add_or_restore_tray("Desktop Cat Companion");
         }
         if let Some(locked) = actions.session_locked {
+            sim.set_clock(behavior_host::wall_clock());
             sim.set_session_locked(locked);
             if !locked {
                 force_full_present = true;
@@ -728,6 +735,17 @@ fn main() {
                         sim.wake_active();
                     }
                 }
+                c if (CMD_BEHAVIOR_BASE..CMD_BEHAVIOR_BASE + behavior_host::BEHAVIOR_ITEMS as u32)
+                    .contains(&c) =>
+                {
+                    behavior_host::toggle_behavior(
+                        &mut store.config.behaviors,
+                        (c - CMD_BEHAVIOR_BASE) as usize,
+                    );
+                    sim.set_behaviors(&store.config.behaviors);
+                    let _ = store.save_config();
+                    sim.wake_active();
+                }
                 CMD_QUIT => {
                     GLOBAL_QUIT.store(true, Ordering::Release);
                     break;
@@ -800,6 +818,7 @@ fn main() {
         // Hot-reload `config.json` (150 ms debounced + hash-deduplicated)
         if config_watcher.poll_debounced_ready() && store.reload_config_with_recovery() {
             store.reload_user_profiles();
+            sim.set_behaviors(&store.config.behaviors);
             active_profile =
                 resolve_profile(&store.config.active_profile_id, &store.user_profiles);
             apply_click_through_style(overlay_hwnd, store.config.effective_click_through());
@@ -922,6 +941,7 @@ fn main() {
                             let prev_hotkeys = store.config.hotkeys.clone();
                             let prev_auto = store.config.auto_start;
                             store.config = config;
+                            sim.set_behaviors(&store.config.behaviors);
                             active_profile = resolve_profile(
                                 &store.config.active_profile_id,
                                 &store.user_profiles,
@@ -1077,6 +1097,11 @@ fn main() {
                     drained.wheel_delta,
                     gaze,
                 );
+                // Stalking play: the cat notices a cursor lingering nearby (never over its head)
+                if drained.mouse_dx != 0 || drained.mouse_dy != 0 {
+                    let head = HEAD_RECT_PX.with(|h| *h.borrow());
+                    sim.on_cursor_near(behavior_host::cursor_near_rel(overlay_hwnd, head));
+                }
                 // Event-driven localized head scratching when click-through lock is enabled
                 // (reuses Raw Input mouse-move wakeups; zero timers and 0 wakeups/sec in Parked0!)
                 if store.config.effective_click_through()
@@ -1119,7 +1144,10 @@ fn main() {
                 dt_clamped_count += 1;
             }
             last_step_qpc = now_qpc;
+            sim.set_clock(behavior_host::wall_clock());
             sim.step(raw_dt);
+            let cues = sim.take_sound_cues();
+            sounds.handle(&cues, &store.config.behaviors);
 
             let display_profile = preview_override.as_ref().unwrap_or(&active_profile);
             let snap = sim.snapshot();
@@ -1134,6 +1162,7 @@ fn main() {
                         chroma_hard_edge: false,
                         show_keycap_legends: store.config.showcase_mode
                             && display_profile.peripherals.show_keycap_legends,
+                        month: behavior_host::local_month(),
                     },
                 );
                 let render_us = ((qpc_now() - t0).max(0) as f64 / freq) * 1_000_000.0;

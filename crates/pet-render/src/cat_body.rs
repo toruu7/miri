@@ -1,3 +1,4 @@
+use crate::accessory::draw_accessory;
 use crate::cache::CroppedMaskScratch;
 use crate::cat_face::draw_face;
 use crate::geom::{
@@ -6,7 +7,8 @@ use crate::geom::{
 };
 use crate::palette::{rgb_color, CelPalette};
 use pet_core::{
-    project_25d, CatAppearance, HitRect, MarkingPattern, RigAnchors, SimSnapshot, Vec2, Vec3,
+    project_25d, Accessory, CatAppearance, HitRect, MarkingPattern, Rgb8, RigAnchors, SimSnapshot,
+    Vec2, Vec3,
 };
 use tiny_skia::{
     Color, FillRule, LineCap, Mask, Paint, Path, PathBuilder, Pixmap, Stroke, Transform,
@@ -21,6 +23,7 @@ pub fn draw_cat_body_and_head(
     app: &CatAppearance,
     pal: &CelPalette,
     sim: &SimSnapshot,
+    accessory: (Accessory, Rgb8),
     wf: f32,
     hf: f32,
     s: f32,
@@ -30,7 +33,9 @@ pub fn draw_cat_body_and_head(
     let purr_swell = sim.purr_intensity * (0.5 + 0.5 * sim.purr_phase.sin()) * 2.4;
     // Slow, deeper belly breaths while asleep; a brief upward stretch when waking
     let breath = sim.breath_phase.sin() * 1.4 * (1.0 + sim.sleep_t * 0.45) + purr_swell;
-    let bounce = -sim.torso_bounce * 3.4;
+    // Stalking: crouch low and wiggle the rear before a pounce
+    let bounce = -sim.torso_bounce * 3.4 + sim.stalk_t * 5.0;
+    let wiggle = (sim.time_sec * 15.0).sin() * 1.6 * sim.stalk_t;
     // Loaf pose: the body settles lower & rounder while the head sinks onto the chest
     let loaf = smoothstep(sim.sleep_t);
     let sleep_drop = sim.sleep_t * 14.0 - sim.wake_stretch_t * 4.0;
@@ -39,7 +44,7 @@ pub fn draw_cat_body_and_head(
 
     let torso_c = project_25d(
         Vec3::new(
-            RigAnchors::TORSO_CENTER.x,
+            RigAnchors::TORSO_CENTER.x + wiggle,
             RigAnchors::TORSO_CENTER.y + bounce + sleep_drop * 0.5,
             RigAnchors::TORSO_CENTER.z,
         ),
@@ -199,6 +204,12 @@ pub fn draw_cat_body_and_head(
         }
     }
 
+    // 8b. Wearable accessory, riding the head rig
+    if accessory.0 != Accessory::None {
+        draw_accessory(pixmap, pal, accessory.0, accessory.1, head_mat, s, sim.sleep_t, aa);
+        bbox.include_rect(head_c.x - 70.0 * s, head_c.y - 100.0 * s, 140.0 * s, 170.0 * s);
+    }
+
     // 9. Stable neutral head hitbox (Bug #6 fix: anchored to neutral head center so vertical
     //    `head_squash` during rubbing never pushes the head out from under the pointer!)
     let neutral_head_c = project_25d(RigAnchors::HEAD_BASE_CENTER, wf, hf);
@@ -226,7 +237,7 @@ pub fn draw_arms_and_paws(
     aa: bool,
     bbox: &mut BBoxAcc,
 ) {
-    let bounce = -sim.torso_bounce * 3.1;
+    let bounce = -sim.torso_bounce * 3.1 + sim.stalk_t * 4.0;
     // Shoulders sink with the loaf so the front legs fold into short tucked mittens
     let sleep_drop = sim.sleep_t * 10.5 + smoothstep(sim.sleep_t) * 16.0 - sim.wake_stretch_t * 2.0;
 
@@ -288,9 +299,21 @@ pub fn draw_arms_and_paws(
         let elbow_drop = (-1.0 + reach_smooth * 7.0) * s;
         let idle_blend = (sim.floor_rest_t * (1.0 - reach_smooth)).clamp(0.0, 1.0);
         let side_bow = side * (6.5 - idle_blend * 3.5) * s;
+        // Two-bone elbow: when the paw comes close to the shoulder the forearm folds and the
+        // elbow pushes outward (away from the body), instead of the curve collapsing into a rod.
+        let chord = Vec2::new(paw.x - shoulder.x, paw.y - shoulder.y);
+        let d = (chord.x * chord.x + chord.y * chord.y).sqrt().max(1e-3);
+        let bone = 25.0 * s;
+        let fold = (bone * bone - (d * 0.5) * (d * 0.5)).max(0.0).sqrt().min(11.0 * s);
+        // Perpendicular pointing to the arm's outer side (`side` < 0 is the viewer-left arm)
+        let mut perp = Vec2::new(-chord.y / d, chord.x / d);
+        if perp.x * side < 0.0 {
+            perp = Vec2::new(-perp.x, -perp.y);
+        }
+        let elbow_push = fold * 0.85 * (1.0 - sim.sleep_t);
         let mid = Vec2::new(
-            (shoulder.x + paw.x) * 0.5 + side_bow,
-            (shoulder.y + paw.y) * 0.5 + elbow_drop,
+            (shoulder.x + paw.x) * 0.5 + side_bow + perp.x * elbow_push,
+            (shoulder.y + paw.y) * 0.5 + elbow_drop + perp.y.max(0.0) * elbow_push,
         );
 
         const N: usize = 10;

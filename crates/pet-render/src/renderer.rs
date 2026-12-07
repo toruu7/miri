@@ -1,6 +1,6 @@
 use crate::cache::{CroppedMaskScratch, StaticMouseSprite, TightStaticDeskCache};
 use crate::cat_body::{draw_arms_and_paws, draw_cat_body_and_head};
-use crate::effects::{draw_popups, draw_sleep_particles};
+use crate::effects::{draw_popups, draw_reaction_overlays, draw_sleep_particles};
 use crate::geom::BBoxAcc;
 use crate::palette::{rgb_color, CelPalette};
 use crate::peripherals::{draw_active_keycaps, draw_mouse};
@@ -16,6 +16,8 @@ pub struct RenderOptions {
     pub backdrop: BackdropMode,
     pub chroma_hard_edge: bool,
     pub show_keycap_legends: bool,
+    /// Local calendar month `1..=12` for `Accessory::Seasonal` (`0` = unknown).
+    pub month: u8,
 }
 
 impl Default for RenderOptions {
@@ -24,6 +26,7 @@ impl Default for RenderOptions {
             backdrop: BackdropMode::Transparent,
             chroma_hard_edge: false,
             show_keycap_legends: false,
+            month: 0,
         }
     }
 }
@@ -164,6 +167,7 @@ impl Renderer {
             app,
             &pal,
             sim,
+            app.accessory.resolve(opts.month, app.accessory_color),
             wf,
             hf,
             s,
@@ -192,6 +196,7 @@ impl Renderer {
         // Pass 8: Floating Showcase keycap pop-ups + Drowsy sleep `Z` particles
         draw_popups(&mut self.pixmap, sim, wf, hf, s, aa, &mut dyn_bbox);
         draw_sleep_particles(&mut self.pixmap, sim, wf, hf, s, &mut dyn_bbox);
+        draw_reaction_overlays(&mut self.pixmap, sim, wf, hf, s, aa, &mut dyn_bbox);
 
         // Exact `prev_dynamic_rect ∪ curr_dynamic_rect` dirty rect (guaranteed bit-exact outside!)
         let pad = (6.0 * s).ceil() + 4.0;
@@ -242,7 +247,10 @@ fn clamp_dimensions(w: u32, h: u32) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pet_core::{builtin_presets, Config, PetSim, PhysicalKey, PoseOverride, Vec2};
+    use pet_core::{
+        builtin_presets, Accessory, BehaviorConfig, Config, PetSim, PhysicalKey, PoseOverride, Rgb8, Vec2,
+        WallClock,
+    };
 
     fn save_png(path: &std::path::Path, w: u32, h: u32, premul_rgba: &[u8]) {
         let mut unpremul = vec![0u8; premul_rgba.len()];
@@ -639,5 +647,62 @@ mod tests {
         }
         renderer.render(mochi, &blink_sim.snapshot(), RenderOptions::default());
         save_png(&out_dir.join("16_mochi_slow_blink.png"), 540, 450, renderer.rgba_bytes());
+
+        // 17. Pepper stalking a lingering cursor: low crouch, rear wiggle, wide pupils
+        let mut stalk_sim = PetSim::default();
+        stalk_sim.set_pose_override(PoseOverride::Stalking);
+        for _ in 0..90 {
+            stalk_sim.step(1.0 / 60.0);
+        }
+        renderer.render(&presets[3], &stalk_sim.snapshot(), RenderOptions::default());
+        save_png(&out_dir.join("17_pepper_stalking.png"), 540, 450, renderer.rgba_bytes());
+
+        // 18. Luna greeting after unlock, wearing a party hat: happy eyes, blush, floating heart
+        let mut party = luna.clone();
+        party.appearance.accessory = Accessory::PartyHat;
+        party.appearance.accessory_color = Rgb8::from_hex(0x4F8EF7);
+        let mut greet_sim = PetSim::default();
+        greet_sim.set_pose_override(PoseOverride::Greeting);
+        for _ in 0..30 {
+            greet_sim.step(1.0 / 60.0);
+        }
+        renderer.render(&party, &greet_sim.snapshot(), RenderOptions::default());
+        save_png(&out_dir.join("18_luna_greeting_party_hat.png"), 540, 450, renderer.rgba_bytes());
+
+        // 19. Siamese in a scarf nudging for a break after a long typing streak
+        let mut scarf = siamese.clone();
+        scarf.appearance.accessory = Accessory::Scarf;
+        scarf.appearance.accessory_color = Rgb8::from_hex(0x2E8B6E);
+        let mut break_sim = PetSim::default();
+        break_sim.set_behaviors(&BehaviorConfig { break_reminder_minutes: 1, ..BehaviorConfig::default() });
+        for i in 0..70 {
+            break_sim.set_clock(WallClock { wall_sec: i as f64, local_hour: 15.0, day_index: 1 });
+            break_sim.on_key_event(PhysicalKey::F, true, &plain_cfg);
+            break_sim.on_key_event(PhysicalKey::F, false, &plain_cfg);
+            break_sim.step(1.0 / 60.0);
+        }
+        for _ in 0..40 {
+            break_sim.step(1.0 / 60.0);
+        }
+        assert!(break_sim.snapshot().break_nudge_t > 0.5);
+        renderer.render(&scarf, &break_sim.snapshot(), RenderOptions::default());
+        save_png(&out_dir.join("19_siamese_scarf_break_nudge.png"), 540, 450, renderer.rgba_bytes());
+
+        // 20-25. Accessory gallery on Mochi (seasonal resolves by month: October -> witch hat)
+        let gallery = [
+            (Accessory::Bow, 0xE85D8A, 0u8, "20_mochi_bow"),
+            (Accessory::BellCollar, 0xD64545, 0, "21_mochi_bell_collar"),
+            (Accessory::Beanie, 0xC0392B, 0, "22_mochi_beanie"),
+            (Accessory::FlowerCrown, 0xF2F2F2, 0, "23_mochi_flower_crown"),
+            (Accessory::Seasonal, 0x6B3FA0, 10, "24_mochi_seasonal_october"),
+        ];
+        let idle_snap = PetSim::default().snapshot();
+        for (item, col, month, name) in gallery {
+            let mut a = mochi.clone();
+            a.appearance.accessory = item;
+            a.appearance.accessory_color = Rgb8::from_hex(col);
+            renderer.render(&a, &idle_snap, RenderOptions { month, ..RenderOptions::default() });
+            save_png(&out_dir.join(format!("{name}.png")), 540, 450, renderer.rgba_bytes());
+        }
     }
 }

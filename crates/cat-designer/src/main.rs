@@ -6,7 +6,7 @@ mod pipe_client;
 use egui::{Color32, ColorImage, Context, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, TextureHandle, TextureOptions, Vec2 as EguiVec2};
 use egui_sw::EguiSoftwareRasterizer;
 use pet_core::{
-    builtin_presets, new_user_profile_id, resolve_profile, BackdropMode, CatProfile, Config,
+    builtin_presets, new_user_profile_id, resolve_profile, Accessory, BackdropMode, CatProfile, Config,
     DesignerToOverlay, DiagnosticsSnapshot, GameHideScope, MarkingPattern, OverlayToDesigner,
     PetSim, PoseOverride, Rgb8,
 };
@@ -283,6 +283,7 @@ fn main() {
         // Step local embedded `pet-render` preview
         let dt = last_tick.elapsed().as_secs_f32().min(pet_core::MAX_SIM_DT);
         last_tick = Instant::now();
+        preview_sim.set_behaviors(&config.behaviors);
         preview_sim.set_pose_override(pose_override);
         preview_sim.step(dt);
         let snap = preview_sim.snapshot();
@@ -297,6 +298,7 @@ fn main() {
                 },
                 chroma_hard_edge: config.chroma_hard_edge,
                 show_keycap_legends: config.showcase_mode && draft.peripherals.show_keycap_legends,
+                month: unsafe { windows::Win32::System::SystemInformation::GetLocalTime().wMonth as u8 },
             },
         );
         let preview_img = premul_rgba_to_color_image(
@@ -356,6 +358,11 @@ fn main() {
                             (PoseOverride::Typing, "Typing"),
                             (PoseOverride::Sleep, "Sleep"),
                             (PoseOverride::PrivacyCurl, "Privacy"),
+                            (PoseOverride::Grooming, "Groom"),
+                            (PoseOverride::Hunting, "Hunt"),
+                            (PoseOverride::Stalking, "Stalk"),
+                            (PoseOverride::SlowBlink, "Slow Blink"),
+                            (PoseOverride::Greeting, "Greet"),
                             (PoseOverride::Auto, "Auto"),
                         ] {
                             if ui.selectable_label(pose_override == pose, lbl).clicked() {
@@ -526,6 +533,21 @@ fn main() {
                         ui.separator();
                         changed |= rgb_row(ui, "Whiskers", &mut a.whisker_color);
                         changed |= rgb_row(ui, "Nose", &mut a.nose_color);
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.label("Accessory:");
+                            ui.horizontal_wrapped(|ui| {
+                                for &item in Accessory::ALL {
+                                    if ui.selectable_label(a.accessory == item, item.display_name()).clicked() {
+                                        a.accessory = item;
+                                        changed = true;
+                                    }
+                                }
+                            });
+                        });
+                        if a.accessory != Accessory::None {
+                            changed |= rgb_row(ui, "Accessory Color", &mut a.accessory_color);
+                        }
                         if changed {
                             dirty_draft = true;
                             preview_dirty_to_send = true;
@@ -606,6 +628,34 @@ fn main() {
                             }
                         });
                         c_changed |= ui.checkbox(&mut config.chroma_hard_edge, "Hard-Edge Chroma Anti-Spill Mode").changed();
+
+                        ui.separator();
+                        ui.label("Living Behaviors:");
+                        let b = &mut config.behaviors;
+                        c_changed |= ui.checkbox(&mut b.idle_fidgets, "Idle Fidgets (grooming, tail & ear flicks)").changed();
+                        c_changed |= ui.checkbox(&mut b.hunting_play, "Hunting Play (dilated pupils, stalk & pounce the cursor)").changed();
+                        c_changed |= ui.checkbox(&mut b.slow_blink, "Slow Blink when the cursor rests on its head").changed();
+                        c_changed |= ui.checkbox(&mut b.typing_reactions, "Typing Reactions (Backspace-burst ears, Enter nod)").changed();
+                        c_changed |= ui.checkbox(&mut b.time_of_day_mood, "Time-of-Day Mood (sleepier at night, morning stretch)").changed();
+                        c_changed |= ui.checkbox(&mut b.greet_on_unlock, "Greet Me After Unlock").changed();
+                        ui.horizontal(|ui| {
+                            let mut on = b.break_reminder_minutes > 0;
+                            if ui.checkbox(&mut on, "Break Reminder every").changed() {
+                                b.break_reminder_minutes = if on { 50 } else { 0 };
+                                c_changed = true;
+                            }
+                            ui.add_enabled_ui(on, |ui| {
+                                c_changed |= ui
+                                    .add(egui::Slider::new(&mut b.break_reminder_minutes, 10..=240).suffix(" min"))
+                                    .changed();
+                            });
+                        });
+                        ui.horizontal(|ui| {
+                            c_changed |= ui.checkbox(&mut b.sounds_enabled, "Sounds (purr, chirp, meow)").changed();
+                            ui.add_enabled_ui(b.sounds_enabled, |ui| {
+                                c_changed |= ui.add(egui::Slider::new(&mut b.sound_volume, 0.0..=1.0).text("Volume")).changed();
+                            });
+                        });
 
                         if c_changed {
                             config_dirty_to_send = true;

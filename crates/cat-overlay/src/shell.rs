@@ -60,6 +60,7 @@ pub const CMD_QUIT: u32 = 1099;
 pub const CMD_PRESET_BASE: u32 = 2000;
 pub const CMD_USER_PROFILE_BASE: u32 = 3000;
 pub const CMD_MONITOR_BASE: u32 = 4000;
+pub const CMD_BEHAVIOR_BASE: u32 = 5000;
 
 const TRAY_UID: u32 = 0xCA71;
 
@@ -299,6 +300,15 @@ impl HelperShell {
                 append_item(sub, CMD_SCALE_NORMAL, "Normal (1.0x)", (cfg.scale - 1.0).abs() < 0.05);
                 append_item(sub, CMD_SCALE_LARGE, "Large (1.5x)", (cfg.scale - 1.5).abs() < 0.05);
                 append_submenu(hmenu, sub, "Scale");
+            }
+
+            if let Ok(sub) = CreatePopupMenu() {
+                for (i, (label, on)) in
+                    crate::behavior_host::behavior_menu_items(&cfg.behaviors).iter().enumerate()
+                {
+                    append_item(sub, CMD_BEHAVIOR_BASE + i as u32, label, *on);
+                }
+                append_submenu(hmenu, sub, "Behaviors");
             }
 
             append_item(hmenu, CMD_TOGGLE_AUTOSTART, "Auto-Start on Login", cfg.auto_start);

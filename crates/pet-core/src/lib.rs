@@ -24,5 +24,5 @@ pub use rig::{
 };
 pub use sim::{
     ExpressionState, FloatingPopup, PacingStage, PetSim, SoundCue, PoseOverride, PostureMode, PrivacySource,
-    SimSnapshot, SleepParticle, Spring1D, MAX_SIM_DT,
+    SimSnapshot, SleepParticle, Spring1D, WallClock, MAX_SIM_DT,
 };

@@ -102,6 +102,7 @@ impl CaptureStageWindow {
                     backdrop: BackdropMode::Solid(chroma_rgb),
                     chroma_hard_edge: hard_edge,
                     show_keycap_legends: show_legends,
+                    month: crate::behavior_host::local_month(),
                 },
             );
 

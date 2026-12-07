@@ -1,3 +1,4 @@
+pub mod accessory;
 pub mod cache;
 pub mod cat_body;
 pub mod cat_face;

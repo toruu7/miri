@@ -1309,6 +1309,106 @@ pub fn should_auto_lock_for_opacity(opacity: f32) -> bool {
 mod tests {
     use super::*;
 
+    fn tap(sim: &mut PetSim, key: PhysicalKey, cfg: &Config) {
+        sim.on_key_event(key, true, cfg);
+        sim.on_key_event(key, false, cfg);
+        sim.step(1.0 / 60.0);
+    }
+
+    fn clock(wall_sec: f64) -> WallClock {
+        WallClock { wall_sec, local_hour: 14.0, day_index: 1 }
+    }
+
+    #[test]
+    fn backspace_burst_annoys_and_enter_after_a_run_nods() {
+        let cfg = Config::default();
+        let mut sim = PetSim::default();
+        for _ in 0..5 {
+            tap(&mut sim, PhysicalKey::Backspace, &cfg);
+        }
+        for _ in 0..20 {
+            sim.step(1.0 / 60.0);
+        }
+        assert!(sim.snapshot().annoy_t > 0.5, "backspace burst should annoy");
+
+        let mut sim = PetSim::default();
+        for _ in 0..24 {
+            tap(&mut sim, PhysicalKey::J, &cfg);
+        }
+        tap(&mut sim, PhysicalKey::Enter, &cfg);
+        for _ in 0..12 {
+            sim.step(1.0 / 60.0);
+        }
+        assert!(sim.snapshot().nod_t > 0.3, "enter after a typing run should nod");
+    }
+
+    #[test]
+    fn typing_reactions_switch_disables_annoyance() {
+        let cfg = Config::default();
+        let mut sim = PetSim::default();
+        sim.set_behaviors(&BehaviorConfig { typing_reactions: false, ..BehaviorConfig::default() });
+        for _ in 0..6 {
+            tap(&mut sim, PhysicalKey::Backspace, &cfg);
+        }
+        assert_eq!(sim.snapshot().annoy_t, 0.0);
+    }
+
+    #[test]
+    fn break_reminder_fires_only_when_enabled_after_a_long_streak() {
+        let cfg = Config::default();
+        for (mins, expect) in [(0u32, false), (1, true)] {
+            let mut sim = PetSim::default();
+            sim.set_behaviors(&BehaviorConfig { break_reminder_minutes: mins, ..BehaviorConfig::default() });
+            let mut fired = false;
+            for i in 0..80 {
+                sim.set_clock(clock(i as f64 * 1.0));
+                tap(&mut sim, PhysicalKey::F, &cfg);
+                fired |= sim.snapshot().break_nudge_t > 0.1;
+            }
+            assert_eq!(fired, expect, "break minutes = {mins}");
+            if expect {
+                assert!(sim.take_sound_cues().contains(&SoundCue::Meow));
+            }
+        }
+    }
+
+    #[test]
+    fn unlock_after_time_away_greets_but_not_after_a_quick_lock() {
+        for (away, expect) in [(5.0f64, false), (120.0, true)] {
+            let mut sim = PetSim::default();
+            sim.set_clock(clock(1000.0));
+            sim.set_session_locked(true);
+            sim.set_clock(clock(1000.0 + away));
+            sim.set_session_locked(false);
+            for _ in 0..20 {
+                sim.step(1.0 / 60.0);
+            }
+            assert_eq!(sim.snapshot().greet_t > 0.1, expect, "away {away}s");
+        }
+    }
+
+    #[test]
+    fn lingering_cursor_starts_a_stalk_and_a_click_pounces() {
+        let mut sim = PetSim::default();
+        for _ in 0..120 {
+            sim.on_cursor_near(Some(Vec2::new(0.7, 0.3)));
+            sim.step(1.0 / 60.0);
+        }
+        assert!(sim.snapshot().stalk_t > 0.6, "stalk_t = {}", sim.snapshot().stalk_t);
+        sim.on_mouse_input(0, 0, Some(true), true, None, false, 0, None);
+        sim.step(1.0 / 60.0);
+        sim.step(1.0 / 60.0);
+        assert!(sim.snapshot().pounce_t > 0.0, "click should pounce");
+
+        let mut off = PetSim::default();
+        off.set_behaviors(&BehaviorConfig { hunting_play: false, ..BehaviorConfig::default() });
+        for _ in 0..120 {
+            off.on_cursor_near(Some(Vec2::new(0.7, 0.3)));
+            off.step(1.0 / 60.0);
+        }
+        assert_eq!(off.snapshot().stalk_t, 0.0);
+    }
+
     #[test]
     fn privacy_mode_purges_popups_and_zeroes_keycap_press_and_glow_immediately() {
         let mut sim = PetSim::default();
