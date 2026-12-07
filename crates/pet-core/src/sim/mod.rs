@@ -70,6 +70,15 @@ pub struct PetSim {
     privacy_tail_ripple: f32,
     drowsy_z_spawn_accum: f32,
 
+    // Mood-driven rhythms (phases integrate variable rates so tempo changes never jump)
+    breath_phase: f32,
+    tail_phase: f32,
+    /// Predatory arousal `[0, 1]` from fast cursor sweeps & clicks: dilates pupils, swishes tail.
+    hunt_energy: f32,
+    pupil_size: f32,
+    /// Remaining seconds of the post-sleep wake-up stretch.
+    wake_stretch_sec: f32,
+
     popups: Vec<FloatingPopup>,
     sleep_particles: Vec<SleepParticle>,
     spring_nan_resets: u64,
@@ -118,6 +127,11 @@ impl Default for PetSim {
             privacy_bob: 0.0,
             privacy_tail_ripple: 0.0,
             drowsy_z_spawn_accum: 0.0,
+            breath_phase: 0.0,
+            tail_phase: 0.0,
+            hunt_energy: 0.0,
+            pupil_size: PUPIL_REST,
+            wake_stretch_sec: 0.0,
             popups: Vec::new(),
             sleep_particles: Vec::new(),
             spring_nan_resets: 0,
@@ -289,6 +303,17 @@ impl PetSim {
 
     /// User-activity wake: resets idle timer and engages `Active60`.
     pub fn wake_active(&mut self) {
+        // Waking from real sleep plays a short stretch with perked ears & wide pupils
+        if self.sleep_t > 0.55
+            && self.wake_stretch_sec <= 0.0
+            && self.pose_override == PoseOverride::Auto
+            && !self.is_privacy_active()
+        {
+            self.wake_stretch_sec = WAKE_STRETCH_SEC;
+            self.expression.flick_ear(true, -3.8);
+            self.expression.flick_ear(false, -3.8);
+            self.hunt_energy = self.hunt_energy.max(0.55);
+        }
         self.idle_sec = 0.0;
         self.expression.cancel_yawn_and_reset_idle_cycle();
         if !self.game_hidden && !self.session_locked && !self.display_off {
@@ -472,6 +497,14 @@ impl PetSim {
             }
         }
 
+        // Fast cursor sweeps & clicks rouse the cat's hunting instinct
+        let travel = (dx.unsigned_abs() + dy.unsigned_abs()) as f32;
+        let mut arousal = (travel - 6.0).max(0.0) * 0.0022;
+        if left_clicked || right_clicked {
+            arousal += 0.12;
+        }
+        self.hunt_energy = (self.hunt_energy + arousal).min(1.0);
+
         if moved || clicked_or_scrolled {
             self.gaze.on_mouse_activity(gaze_norm, clicked_or_scrolled);
             self.wake_active();
@@ -558,6 +591,14 @@ impl PetSim {
         if force_awake_neutral {
             // Bug #6 fix: prevent AwakeNeutral preview from drooping or resting after 7.5/15 s
             self.idle_sec = 0.0;
+        }
+
+        if self.wake_stretch_sec > 0.0 {
+            self.wake_stretch_sec = (self.wake_stretch_sec - dt).max(0.0);
+        }
+        self.hunt_energy *= (-1.4 * dt).exp();
+        if self.hunt_energy < 0.01 {
+            self.hunt_energy = 0.0;
         }
 
         // Rolling WPM focus tracker
@@ -664,7 +705,8 @@ impl PetSim {
             force_sleep_pose,
             force_awake_neutral,
             self.designer_connected,
-            focus,
+            // Ears perk forward both when concentrating and when stalking the cursor
+            focus.max(self.hunt_energy * 0.9),
             self.sleep_t,
         );
 
@@ -770,6 +812,8 @@ impl PetSim {
 
         let squash_goal = if self.expression.pat_active && !force_privacy_pose {
             0.46
+        } else if self.wake_stretch_sec > 0.0 {
+            -0.30 * self.wake_stretch_t()
         } else if self.expression.yawn_t > 0.1 {
             -0.28 * self.expression.yawn_t // Gentle upward stretch during yawn!
         } else {
@@ -808,12 +852,37 @@ impl PetSim {
             -0.065 // Polite slight head turn matching averted eyes
         } else if self.expression.yawn_t > 0.1 {
             0.04 * self.expression.yawn_t
+        } else if self.sleep_t > 0.05 {
+            // Head lolls gently to one side while dozing
+            gaze.x * 0.06 * (1.0 - self.sleep_t) + 0.085 * self.sleep_t
         } else {
             gaze.x * 0.06
         };
         self.head_tilt.set_target(tilt_goal);
         if self.head_tilt.step(dt) {
             self.spring_nan_resets += 1;
+        }
+
+        // Mood-driven rhythms: slow deep breaths asleep, quicker when focused or hunting;
+        // content slow tail sway when purring, sharp swishes when stalking the cursor.
+        let awake = 1.0 - self.sleep_t;
+        let breath_rate = 1.05 + awake * (0.80 + focus * 0.55 + self.hunt_energy * 0.6);
+        self.breath_phase = (self.breath_phase + breath_rate * dt) % (std::f32::consts::TAU * 64.0);
+        let tail_rate = 0.55
+            + awake
+                * (1.55 + self.hunt_energy * 3.6 - self.expression.purr_intensity * 0.65)
+                    .max(0.6);
+        self.tail_phase = (self.tail_phase + tail_rate * dt) % (std::f32::consts::TAU * 64.0);
+
+        // Pupils: wide when hunting/startled, narrower when concentrating on typing
+        let pupil_goal = if force_privacy_pose || force_sleep_pose {
+            PUPIL_REST
+        } else {
+            (PUPIL_REST + self.hunt_energy * (1.0 - PUPIL_REST) - focus * 0.18).clamp(0.0, 1.0)
+        };
+        self.pupil_size = exp_smooth(self.pupil_size, pupil_goal, 7.0, dt);
+        if (self.pupil_size - pupil_goal).abs() < 0.004 {
+            self.pupil_size = pupil_goal;
         }
 
         // Floating `Z` particles ONLY during Drowsy wind-down (16 s..56 s) or explicit Sleep preview
@@ -848,7 +917,9 @@ impl PetSim {
             || self.torso_bounce.is_active()
             || self.left_paw_lift.is_active()
             || self.right_paw_lift.is_active()
-            || self.tail_curl.is_active();
+            || self.tail_curl.is_active()
+            || self.wake_stretch_sec > 0.0
+            || self.hunt_energy > 0.08;
 
         let privacy_settling = self.tail_curl.is_active()
             || self.left_paw_pos.is_active()
@@ -958,7 +1029,7 @@ impl PetSim {
             purr_phase: self.expression.purr_phase,
             scratch_spot: self.expression.scratch_spot,
             scratch_intensity: self.expression.scratch_intensity,
-            breath_phase: self.time_sec * 1.85,
+            breath_phase: self.breath_phase,
             torso_bounce: self.torso_bounce.pos().clamp(-0.4, 1.2),
             floor_rest_t: self.posture.floor_rest.pos().clamp(0.0, 1.0),
             left_paw_world: left_world,
@@ -973,7 +1044,10 @@ impl PetSim {
             mouse_scroll_angle: self.posture.mouse_scroll_angle,
             mouse_paw_roll: self.posture.mouse_paw_roll.pos().clamp(-0.45, 0.45),
             tail_curl_t: self.tail_curl.pos().clamp(0.0, 1.08),
-            tail_sway_phase: self.time_sec * 2.1,
+            tail_sway_phase: self.tail_phase,
+            tail_swish: self.hunt_energy,
+            pupil_dilation: self.pupil_size,
+            wake_stretch_t: self.wake_stretch_t(),
             privacy_bob: self.privacy_bob,
             privacy_tail_ripple: self.privacy_tail_ripple,
             sleep_t: self.sleep_t,
@@ -983,6 +1057,21 @@ impl PetSim {
             popups: self.popups.clone(),
             sleep_particles: self.sleep_particles.clone(),
         }
+    }
+}
+
+/// Resting pupil dilation in `[0, 1]` (0 = narrow slit-oval, 1 = fully round "hunting" pupils).
+pub const PUPIL_REST: f32 = 0.30;
+const WAKE_STRETCH_SEC: f32 = 1.1;
+
+impl PetSim {
+    /// Smooth `0 -> 1 -> 0` bell over the wake-up stretch.
+    fn wake_stretch_t(&self) -> f32 {
+        if self.wake_stretch_sec <= 0.0 {
+            return 0.0;
+        }
+        let u = 1.0 - self.wake_stretch_sec / WAKE_STRETCH_SEC;
+        (u * std::f32::consts::PI).sin().clamp(0.0, 1.0)
     }
 }
 
@@ -1200,6 +1289,88 @@ mod tests {
         sim.on_key_event(PhysicalKey::F, true, &Config::default());
         sim.step(1.0 / 60.0);
         assert_eq!(sim.snapshot().posture, PostureMode::ActiveDesk);
+    }
+
+    #[test]
+    fn fast_cursor_sweeps_dilate_pupils_then_relax_and_park() {
+        let mut sim = PetSim::default();
+        let rest = sim.snapshot().pupil_dilation;
+        for i in 0..12 {
+            let dir = if i % 2 == 0 { 1 } else { -1 };
+            sim.on_mouse_input(dir * 150, 20, None, false, None, false, 0, Some(Vec2::new(0.4, 0.0)));
+            sim.step(1.0 / 60.0);
+        }
+        let s = sim.snapshot();
+        assert!(s.pupil_dilation > rest + 0.3, "pupils should dilate, got {}", s.pupil_dilation);
+        assert!(s.tail_swish > 0.5);
+        assert_eq!(sim.pacing(), PacingStage::Active60);
+
+        // Slow, small nudges must not rouse the hunting instinct
+        let mut calm = PetSim::default();
+        for _ in 0..60 {
+            calm.on_mouse_input(2, 1, None, false, None, false, 0, None);
+            calm.step(1.0 / 60.0);
+        }
+        assert!(calm.snapshot().tail_swish < 0.01);
+
+        // Arousal fades and the lifecycle still converges to Parked0
+        for _ in 0..900 {
+            sim.step(1.0 / 12.0);
+        }
+        let s = sim.snapshot();
+        assert!(s.tail_swish == 0.0);
+        assert_eq!(sim.pacing(), PacingStage::Parked0);
+        assert_eq!(sim.spring_nan_resets(), 0);
+    }
+
+    #[test]
+    fn waking_from_sleep_plays_stretch_but_short_pauses_do_not() {
+        let mut sim = PetSim::default();
+        // Brief pause: no stretch
+        for _ in 0..60 {
+            sim.step(1.0 / 30.0);
+        }
+        sim.on_key_event(PhysicalKey::F, true, &Config::default());
+        sim.step(1.0 / 60.0);
+        assert_eq!(sim.snapshot().wake_stretch_t, 0.0);
+
+        // Fall fully asleep, then wake
+        for _ in 0..400 {
+            sim.step(1.0 / 12.0);
+        }
+        assert!(sim.snapshot().sleep_t > 0.9);
+        sim.on_mouse_input(3, 0, None, false, None, false, 0, None);
+        let mut peak = 0.0f32;
+        for _ in 0..40 {
+            sim.step(1.0 / 60.0);
+            peak = peak.max(sim.snapshot().wake_stretch_t);
+        }
+        assert!(peak > 0.8, "expected a visible wake stretch, peak {peak}");
+        assert!(sim.snapshot().pupil_dilation > PUPIL_REST + 0.1);
+        for _ in 0..60 {
+            sim.step(1.0 / 60.0);
+        }
+        assert_eq!(sim.snapshot().wake_stretch_t, 0.0);
+    }
+
+    #[test]
+    fn breathing_slows_while_asleep() {
+        let mut awake = PetSim::default();
+        awake.set_pose_override(PoseOverride::AwakeNeutral);
+        let mut asleep = PetSim::default();
+        asleep.set_pose_override(PoseOverride::Sleep);
+        for _ in 0..200 {
+            awake.step(0.05);
+            asleep.step(0.05);
+        }
+        let (a0, s0) = (awake.snapshot().breath_phase, asleep.snapshot().breath_phase);
+        for _ in 0..40 {
+            awake.step(0.05);
+            asleep.step(0.05);
+        }
+        let da = awake.snapshot().breath_phase - a0;
+        let ds = asleep.snapshot().breath_phase - s0;
+        assert!(ds < da * 0.7, "sleep breath {ds} should be slower than awake {da}");
     }
 
     #[test]

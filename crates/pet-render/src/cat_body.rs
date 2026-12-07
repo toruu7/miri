@@ -28,9 +28,10 @@ pub fn draw_cat_body_and_head(
     bbox: &mut BBoxAcc,
 ) -> HitRect {
     let purr_swell = sim.purr_intensity * (0.5 + 0.5 * sim.purr_phase.sin()) * 2.4;
-    let breath = sim.breath_phase.sin() * 1.4 * (1.0 - sim.sleep_t * 0.4) + purr_swell;
+    // Slow, deeper belly breaths while asleep; a brief upward stretch when waking
+    let breath = sim.breath_phase.sin() * 1.4 * (1.0 + sim.sleep_t * 0.45) + purr_swell;
     let bounce = -sim.torso_bounce * 3.4;
-    let sleep_drop = sim.sleep_t * 14.0;
+    let sleep_drop = sim.sleep_t * 14.0 - sim.wake_stretch_t * 4.0;
     let squash_y = sim.head_squash * 4.2;
 
     let torso_c = project_25d(
@@ -221,7 +222,7 @@ pub fn draw_arms_and_paws(
     bbox: &mut BBoxAcc,
 ) {
     let bounce = -sim.torso_bounce * 3.1;
-    let sleep_drop = sim.sleep_t * 10.5;
+    let sleep_drop = sim.sleep_t * 10.5 - sim.wake_stretch_t * 2.0;
 
     let left_shoulder = project_25d(
         Vec3::new(
@@ -292,8 +293,11 @@ pub fn draw_arms_and_paws(
         for i in 0..N {
             let t = i as f32 / (N - 1) as f32;
             spine[i] = eval_quad(shoulder, mid, paw, t);
-            // Slender tubular LittleOne limbs tapering softly toward rounded paw tip
-            half_w[i] = (7.1 - t * 1.4) * s;
+            // Soft shoulder that tapers into a slimmer wrist, then flares slightly into the paw
+            // so long reaches (e.g. onto the mouse) read as a limb instead of a uniform rod
+            let shoulder = (1.0 - t).powi(2) * 1.9;
+            let wrist_pinch = (-((t - 0.82) / 0.12).powi(2)).exp() * 0.7;
+            half_w[i] = (6.3 + shoulder - t * 0.9 - wrist_pinch) * s;
             bbox.include_circle(spine[i], half_w[i] + 6.0 * s);
         }
 

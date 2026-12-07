@@ -80,6 +80,12 @@ pub struct SimSnapshot {
     /// Tail curl progression `[0.0, 1.0]`: `0` = relaxed side S-tail, `1` = full fluffy privacy curtain.
     pub tail_curl_t: f32,
     pub tail_sway_phase: f32,
+    /// Hunting arousal `[0, 1]`: wider, sharper tail swishes.
+    pub tail_swish: f32,
+    /// Pupil dilation `[0, 1]`: `0` narrow oval, `1` round dilated hunting pupils.
+    pub pupil_dilation: f32,
+    /// Post-sleep wake-up stretch bell `[0, 1]`.
+    pub wake_stretch_t: f32,
     pub privacy_bob: f32,
     pub privacy_tail_ripple: f32,
 

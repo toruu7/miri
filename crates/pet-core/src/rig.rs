@@ -175,7 +175,7 @@ pub fn keyboard_local_to_world(kb_x: f32, kb_y: f32, depressed: f32) -> Vec3 {
 /// Canonical 3D center of the compact pebble-oval mouse (viewer's left = cat's right paw).
 pub fn mouse_world_pos(offset_x: f32, offset_y: f32) -> Vec3 {
     Vec3::new(
-        -104.0 + offset_x.clamp(-1.0, 1.0) * 10.0,
+        -100.0 + offset_x.clamp(-1.0, 1.0) * 9.0,
         75.0 + offset_y.clamp(-1.0, 1.0) * 7.0,
         4.0,
     )

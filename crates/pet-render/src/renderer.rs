@@ -587,5 +587,15 @@ mod tests {
         let mut mini_renderer = Renderer::new(216, 180);
         mini_renderer.render(sakura, &lmb_sim.snapshot(), RenderOptions::default());
         save_png(&out_dir.join("12_sakura_mini_06x_mouse.png"), 216, 180, mini_renderer.rgba_bytes());
+
+        // 13. Pepper stalking a fast cursor sweep: dilated round pupils, perked ears, swishing tail
+        let mut hunt_sim = PetSim::default();
+        for i in 0..14 {
+            let dir = if i % 2 == 0 { 1 } else { -1 };
+            hunt_sim.on_mouse_input(dir * 140, 30, None, false, None, false, 0, Some(Vec2::new(0.55, -0.35)));
+            hunt_sim.step(1.0 / 60.0);
+        }
+        renderer.render(&presets[3], &hunt_sim.snapshot(), RenderOptions::default());
+        save_png(&out_dir.join("13_pepper_hunting_pupils.png"), 540, 450, renderer.rgba_bytes());
     }
 }

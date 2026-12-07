@@ -21,9 +21,14 @@ pub fn draw_tail_back(
 ) {
     let curl = sim.tail_curl_t.clamp(0.0, 1.0);
     // Gentle sway (calms during sleep, perks slightly during patting)
-    let sway_amp = (7.4 + sim.purr_intensity * 3.5) * (1.0 - sim.sleep_t * 0.65) * (1.0 - curl * 0.7);
+    // Gentle sway (calms during sleep, perks during patting, lashes when stalking the cursor)
+    let swish = sim.tail_swish.clamp(0.0, 1.0);
+    let sway_amp = (7.4 + sim.purr_intensity * 3.5 + swish * 6.0)
+        * (1.0 - sim.sleep_t * 0.65)
+        * (1.0 - curl * 0.7);
     let sway = sim.tail_sway_phase.sin() * sway_amp;
-    let sway2 = (sim.tail_sway_phase - 0.95).sin() * sway_amp * 0.9;
+    // Tip lags further behind the base when swishing, giving a whip-like follow-through
+    let sway2 = (sim.tail_sway_phase - 0.95 - swish * 0.6).sin() * sway_amp * (0.9 + swish * 0.25);
 
     // Compact slender J-hook cat tail emerging smoothly from lower-right hip (LittleOne proportions)
     let p0 = project_25d(Vec3::new(26.0, 36.0, -14.0), wf, hf);

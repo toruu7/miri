@@ -94,7 +94,7 @@ pub fn draw_face(
                         stroke_path_xf(pixmap, &p, pal.lid_stroke, optical_stroke(2.4, s), xf, None, aa);
                     }
                 } else {
-                    draw_open_cel_eye(pixmap, ec, eye_rgb, rx, ry, yt * 0.9, sim.eye_gaze, pal, xf, s, aa);
+                    draw_open_cel_eye(pixmap, ec, eye_rgb, rx, ry, yt * 0.9, sim.eye_gaze, sim.pupil_dilation, pal, xf, s, aa);
                 }
             }
         }
@@ -106,7 +106,7 @@ pub fn draw_face(
                 sim.eye_gaze.y.clamp(-0.40, -0.10),
             );
             for (ec, eye_rgb, _) in eyes {
-                draw_open_cel_eye(pixmap, ec, eye_rgb, rx, ry * 0.96, 0.08, averted_gaze, pal, xf, s, aa);
+                draw_open_cel_eye(pixmap, ec, eye_rgb, rx, ry * 0.96, 0.08, averted_gaze, sim.pupil_dilation, pal, xf, s, aa);
                 // Polite slightly-raised calm brow arc above each averted eye
                 let mut lpb = PathBuilder::new();
                 lpb.move_to(ec.x - rx * 0.72, ec.y - ry * 1.12);
@@ -121,7 +121,7 @@ pub fn draw_face(
             let close = sim.eyelid_close.clamp(0.0, 1.0);
             let f = sim.focus_intensity.clamp(0.0, 1.0);
             for (ec, eye_rgb, side) in eyes {
-                draw_open_cel_eye(pixmap, ec, eye_rgb, rx, ry, close, sim.eye_gaze, pal, xf, s, aa);
+                draw_open_cel_eye(pixmap, ec, eye_rgb, rx, ry, close, sim.eye_gaze, sim.pupil_dilation, pal, xf, s, aa);
                 // Subtle inward-sloped focused brow line above each eye
                 let mut bpb = PathBuilder::new();
                 let y_out = ec.y - ry * (1.02 - f * 0.08);
@@ -144,7 +144,7 @@ pub fn draw_face(
                         stroke_path_xf(pixmap, &p, pal.lid_stroke, optical_stroke(2.2, s), xf, None, aa);
                     }
                 } else {
-                    draw_open_cel_eye(pixmap, ec, eye_rgb, rx, ry, close, sim.eye_gaze, pal, xf, s, aa);
+                    draw_open_cel_eye(pixmap, ec, eye_rgb, rx, ry, close, sim.eye_gaze, sim.pupil_dilation, pal, xf, s, aa);
                 }
             }
         }
@@ -231,6 +231,7 @@ fn draw_open_cel_eye(
     ry: f32,
     close: f32,
     gaze: Vec2,
+    dilation: f32,
     pal: &CelPalette,
     xf: Transform,
     s: f32,
@@ -254,14 +255,34 @@ fn draw_open_cel_eye(
             );
         }
 
-        // Clean vertical-oval matte black pupil tracking pointer gaze
+        // Matte black pupil tracking pointer gaze: a vertical oval at rest that swells into a
+        // round "hunting" pupil when the cat is aroused (fast cursor sweeps, clicks, waking up)
         if close < 0.58 {
-            let px = ec.x + gaze.x.clamp(-1.0, 1.0) * (rx * 0.44);
-            let py = ec.y + gaze.y.clamp(-1.0, 1.0) * (open_ry * 0.38);
-            let prx = 3.7 * s;
-            let pry = (open_ry * 0.68).min(6.6 * s);
+            let d = dilation.clamp(0.0, 1.0);
+            let prx = (3.0 + d * 3.4) * s;
+            let pry = (open_ry * (0.64 + d * 0.12)).min((6.4 + d * 1.0) * s).max(prx * 0.9);
+            // Bigger pupils have less room to travel inside the iris
+            let travel = 1.0 - d * 0.35;
+            let px = ec.x + gaze.x.clamp(-1.0, 1.0) * (rx * 0.44) * travel;
+            let py = ec.y + gaze.y.clamp(-1.0, 1.0) * (open_ry * 0.38) * travel;
             if let Some(pupil) = ellipse_path(px, py, prx, pry) {
                 fill_path_xf(pixmap, &pupil, rgb_color(Rgb8::new(10, 11, 14), 1.0), xf, None, aa);
+            }
+
+            // Fixed upper-left key-light catchlights (stay put while the pupil moves, which
+            // sells the eye as a glossy sphere). Fade out as the lid closes.
+            let gloss = (1.0 - close / 0.58).clamp(0.0, 1.0);
+            if gloss > 0.05 {
+                let hx = ec.x - rx * 0.34;
+                let hy = ec.y - open_ry * 0.36;
+                let hr = (2.3 * s).max(0.9);
+                if let Some(h1) = ellipse_path(hx, hy, hr, hr * 0.92) {
+                    fill_path_xf(pixmap, &h1, tiny_skia::Color::from_rgba(1.0, 1.0, 1.0, 0.92 * gloss).unwrap(), xf, None, aa);
+                }
+                let lr = (1.1 * s).max(0.6);
+                if let Some(h2) = ellipse_path(ec.x + rx * 0.30, ec.y + open_ry * 0.34, lr, lr) {
+                    fill_path_xf(pixmap, &h2, tiny_skia::Color::from_rgba(1.0, 1.0, 1.0, 0.55 * gloss).unwrap(), xf, None, aa);
+                }
             }
         }
     }

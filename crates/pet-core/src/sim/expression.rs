@@ -43,6 +43,7 @@ pub struct ExpressionController {
     blink_timer: f32,
     blink_duration: f32,
     blink_elapsed: f32,
+    double_blink_pending: bool,
 
     // Expressive per-side ear springs
     pub ear_relax_l: Spring1D,
@@ -73,6 +74,7 @@ impl Default for ExpressionController {
             blink_timer: 3.4,
             blink_duration: 0.14,
             blink_elapsed: -1.0,
+            double_blink_pending: false,
             ear_relax_l: Spring1D::new(0.0, 12.0, 0.82, 0.004, 0.02),
             ear_relax_r: Spring1D::new(0.0, 12.0, 0.82, 0.004, 0.02),
             ear_twitch_l: Spring1D::new(0.0, 30.0, 0.52, 0.003, 0.02),
@@ -364,7 +366,14 @@ impl ExpressionController {
                         .rng_state
                         .wrapping_mul(1_664_525)
                         .wrapping_add(1_013_904_223);
-                    self.blink_timer = 2.8 + ((self.rng_state % 320) as f32 / 100.0);
+                    // ~1 in 5 blinks is a quick natural double-blink
+                    self.blink_timer = if !self.double_blink_pending && (self.rng_state >> 27) < 7 {
+                        self.double_blink_pending = true;
+                        0.11
+                    } else {
+                        self.double_blink_pending = false;
+                        2.8 + ((self.rng_state % 320) as f32 / 100.0)
+                    };
                 }
             } else {
                 self.blink_timer -= dt;
