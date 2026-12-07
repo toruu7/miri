@@ -1,6 +1,10 @@
 # Desktop Cat Companion (`miri`)
 
-A lightweight, pure-CPU 2.5D desktop cat companion for Windows 10/11 written in Rust. Your cat types along with you, tracks your mouse cursor, purrs when you scratch its head, curls up to sleep when you're idle, and protects your screen with built-in privacy modes — all with zero GPU or UIAutomation overhead.
+[![CI](https://github.com/toruu7/miri/actions/workflows/ci.yml/badge.svg)](https://github.com/toruu7/miri/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/toruu7/miri)](https://github.com/toruu7/miri/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A lightweight, pure-CPU 2.5D desktop cat companion for Windows 10/11 written in Rust. Your cat types along with you, tracks your mouse cursor, purrs when you scratch its head, grooms and stalks your cursor when you pause, greets you when you come back, and protects your screen with built-in privacy modes — all with zero GPU or UIAutomation overhead and about 12 MB of RAM.
 
 ![Desktop Cat Companion Showcase](docs/screenshots/showcase.png)
 
@@ -32,6 +36,8 @@ A lightweight, pure-CPU 2.5D desktop cat companion for Windows 10/11 written in 
 
 ## Living Behaviors
 
+![Living behaviors: grooming, hunting, stalking, slow blink, unlock greeting, break reminder](docs/screenshots/behaviors.png)
+
 - **Idle fidgets** (3–13 s idle): grooms a raised paw with little licks, flicks its tail tip, or swivels an ear.
 - **Sleep:** yawns, then settles into a low bread-loaf pose with paws tucked under its chin, tail wrapped forward, and slow deep breaths. Waking it plays a short stretch.
 - **Mood-driven rhythm:** breathing and tail sway speed up when you type fast or move the mouse quickly, and slow down when it's content or asleep. The tail swishes while you're in a typing flow.
@@ -44,6 +50,12 @@ A lightweight, pure-CPU 2.5D desktop cat companion for Windows 10/11 written in 
 - **Accessories:** bow, bell collar, scarf, beanie, party hat, witch hat, flower crown, or *Seasonal* (changes with the month).
 
 Every behavior can be switched off from the tray's **Behaviors** submenu or in Cat Designer → *Window & Privacy*.
+
+### Accessories
+
+Pick an accessory and its color in Cat Designer → *Cat Coat & Eyes*. *Seasonal* follows the calendar: a beanie in winter, a bow in February, a flower crown in spring, a witch hat in October.
+
+![Accessories: bow, bell collar, scarf, beanie, seasonal witch hat, flower crown](docs/screenshots/accessories.png)
 
 ---
 
@@ -145,6 +157,8 @@ On non-Windows hosts (Linux/macOS), the pure-Rust core and renderer crates can s
 ```sh
 cargo test -p pet-core -p pet-render
 ```
+
+To regenerate the README screenshots: `cargo run -p pet-render --example screenshots --release`, then `python docs/screenshots/compose.py`.
 
 ---
 
