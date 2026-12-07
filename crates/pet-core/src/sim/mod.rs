@@ -4,6 +4,7 @@ pub mod idle;
 pub mod pacing;
 pub mod posture;
 pub mod privacy;
+pub mod reactions;
 pub mod snapshot;
 pub mod spring;
 pub mod wpm;
@@ -14,11 +15,12 @@ pub use idle::{IdleActivity, IdleController};
 pub use pacing::{PacingStage, PoseFlags, PoseOverride};
 pub use posture::{PostureController, PostureMode, IDLE_FLOOR_REST_SEC};
 pub use privacy::{PrivacyLease, PrivacySource};
+pub use reactions::{BehaviorFlags, ReactionController, SoundCue, WallClock};
 pub use snapshot::{FloatingPopup, SimSnapshot, SleepParticle};
 pub use spring::{exp_smooth, Spring1D, Spring2D, Spring3D, MAX_SIM_DT};
 pub use wpm::WpmTracker;
 
-use crate::config::{Config, MIN_VISIBLE_OPACITY_INTERACTIVE};
+use crate::config::{BehaviorConfig, Config, MIN_VISIBLE_OPACITY_INTERACTIVE};
 use crate::keys::{
     anonymized_key_for_zone, lookup_keycap, PawSide, PhysicalKey, KEYCAP_COUNT,
 };
@@ -50,6 +52,7 @@ pub struct PetSim {
     gaze: GazeController,
     expression: ExpressionController,
     idle: IdleController,
+    reactions: ReactionController,
     wpm: WpmTracker,
     privacy_lease: PrivacyLease,
 
@@ -81,6 +84,8 @@ pub struct PetSim {
     pupil_size: f32,
     /// Remaining seconds of the post-sleep wake-up stretch.
     wake_stretch_sec: f32,
+    wake_stretch_total: f32,
+    purr_cue_on: bool,
 
     popups: Vec<FloatingPopup>,
     sleep_particles: Vec<SleepParticle>,
@@ -113,6 +118,7 @@ impl Default for PetSim {
             gaze: GazeController::default(),
             expression: ExpressionController::default(),
             idle: IdleController::default(),
+            reactions: ReactionController::default(),
             wpm: WpmTracker::default(),
             privacy_lease: PrivacyLease::default(),
             left_paw_target: left_rest,
@@ -136,6 +142,8 @@ impl Default for PetSim {
             hunt_energy: 0.0,
             pupil_size: PUPIL_REST,
             wake_stretch_sec: 0.0,
+            wake_stretch_total: WAKE_STRETCH_SEC,
+            purr_cue_on: false,
             popups: Vec::new(),
             sleep_particles: Vec::new(),
             spring_nan_resets: 0,
@@ -218,6 +226,30 @@ impl PetSim {
         }
     }
 
+    /// Apply the user's behavior switches (call after loading or changing config).
+    pub fn set_behaviors(&mut self, behaviors: &BehaviorConfig) {
+        self.reactions.flags = BehaviorFlags::from(behaviors);
+    }
+
+    /// Host wall clock (keeps running while the simulation is parked).
+    pub fn set_clock(&mut self, clock: WallClock) {
+        self.reactions.set_clock(clock);
+    }
+
+    /// Cursor position relative to the cat for stalking play (`None` when far or over the head).
+    pub fn on_cursor_near(&mut self, rel: Option<Vec2>) {
+        if self.is_privacy_active() || self.game_hidden || self.session_locked {
+            self.reactions.on_cursor_near(None);
+        } else {
+            self.reactions.on_cursor_near(rel);
+        }
+    }
+
+    /// Drain requested sound cues (the host decides whether sounds are enabled).
+    pub fn take_sound_cues(&mut self) -> Vec<SoundCue> {
+        self.reactions.take_sounds()
+    }
+
     pub fn set_designer_connected(&mut self, connected: bool) {
         self.designer_connected = connected;
         if !connected {
@@ -242,6 +274,7 @@ impl PetSim {
     pub fn set_session_locked(&mut self, locked: bool) {
         if self.session_locked != locked {
             self.session_locked = locked;
+            self.reactions.on_session_locked(locked, self.time_sec);
             if locked {
                 self.release_all_keys();
                 self.popups.clear();
@@ -313,7 +346,13 @@ impl PetSim {
             && self.pose_override == PoseOverride::Auto
             && !self.is_privacy_active()
         {
-            self.wake_stretch_sec = WAKE_STRETCH_SEC;
+            // The first wake of the morning gets a long, luxurious stretch
+            self.wake_stretch_total = if self.reactions.take_morning_wake() {
+                WAKE_STRETCH_SEC * 1.75
+            } else {
+                WAKE_STRETCH_SEC
+            };
+            self.wake_stretch_sec = self.wake_stretch_total;
             self.expression.flick_ear(true, -3.8);
             self.expression.flick_ear(false, -3.8);
             self.hunt_energy = self.hunt_energy.max(0.55);
@@ -385,6 +424,17 @@ impl PetSim {
             let fresh_press = !self.keys_held[vis_idx];
             self.keys_held[vis_idx] = true;
             if fresh_press {
+                self.reactions.note_user_activity(self.time_sec);
+                // Rhythm reactions use only the key *type* (Backspace/Enter), never characters
+                let reaction = self.reactions.on_key(spec.key, self.time_sec);
+                if reaction.annoyed {
+                    self.idle.tail_flick.impulse(-26.0);
+                    self.expression.flick_ear(true, 3.0);
+                    self.expression.flick_ear(false, 3.0);
+                }
+                if reaction.nodded {
+                    self.head_squash.impulse(4.0);
+                }
                 self.key_hold_sec[vis_idx] = 0.0;
                 self.key_press_amounts[vis_idx] = 1.0;
                 self.key_glow_amounts[vis_idx] = 1.0;
@@ -508,16 +558,32 @@ impl PetSim {
 
         // Fast cursor sweeps & clicks rouse the cat's hunting instinct
         let travel = (dx.unsigned_abs() + dy.unsigned_abs()) as f32;
-        let mut arousal = (travel - 6.0).max(0.0) * 0.0022;
-        if left_clicked || right_clicked {
-            arousal += 0.12;
+        if self.reactions.flags.hunting_play {
+            let mut arousal = (travel - 6.0).max(0.0) * 0.0022;
+            if left_clicked || right_clicked {
+                arousal += 0.12;
+            }
+            self.hunt_energy = (self.hunt_energy + arousal).min(1.0);
         }
-        self.hunt_energy = (self.hunt_energy + arousal).min(1.0);
+        if (left_clicked || left_btn == Some(true)) && self.reactions.on_click() {
+            self.pounce_impulse();
+        }
+        if moved || clicked_or_scrolled {
+            self.reactions.note_user_activity(self.time_sec);
+        }
 
         if moved || clicked_or_scrolled {
             self.gaze.on_mouse_activity(gaze_norm, clicked_or_scrolled);
             self.wake_active();
         }
+    }
+
+    fn pounce_impulse(&mut self) {
+        self.left_paw_lift.impulse(14.0);
+        self.right_paw_lift.impulse(14.0);
+        self.torso_bounce.impulse(16.0);
+        self.head_squash.impulse(-6.0);
+        self.hunt_energy = 1.0;
     }
 
     /// Localized 2D exact-spot head scratching (works both unlocked and click-through locked).
@@ -590,7 +656,7 @@ impl PetSim {
             return;
         }
 
-        self.idle_sec += dt;
+        self.idle_sec += dt * self.reactions.idle_time_scale(self.idle_sec);
 
         // Effective visual pose (visual PoseOverride NEVER disables privacy input suppression)
         let force_privacy_pose =
@@ -615,14 +681,64 @@ impl PetSim {
             self.gaze.on_key_typed(if beat.is_multiple_of(2) { demo_kx_l } else { demo_kx_r }, -0.15);
             self.idle_sec = 0.0;
         }
-        if force_awake_neutral {
+        if force_awake_neutral || self.pose_override.is_behavior_preview() {
             // Bug #6 fix: prevent AwakeNeutral preview from drooping or resting after 7.5/15 s
             self.idle_sec = 0.0;
+        }
+        match self.pose_override {
+            PoseOverride::Hunting => self.hunt_energy = self.hunt_energy.max(0.9),
+            PoseOverride::SlowBlink => self.expression.force_slow_blink(),
+            PoseOverride::Stalking => {
+                self.reactions.force_stalk();
+                if self.reactions.stalk_t > 0.95 && (self.time_sec % 2.6) < dt {
+                    self.reactions.on_click();
+                    self.pounce_impulse();
+                }
+            }
+            PoseOverride::Greeting => {
+                if self.reactions.greet_sec <= 0.0 {
+                    self.reactions.start_greeting();
+                }
+            }
+            _ => {}
         }
 
         if self.wake_stretch_sec > 0.0 {
             self.wake_stretch_sec = (self.wake_stretch_sec - dt).max(0.0);
         }
+
+        // Reactions: typing rhythm, stalking, greeting, break nudge
+        let awake_and_free = !force_privacy_pose
+            && !force_sleep_pose
+            && self.sleep_t < 0.3
+            && (self.pose_override == PoseOverride::Auto
+                || self.pose_override == PoseOverride::Stalking);
+        if self.reactions.step(dt, self.time_sec, awake_and_free) {
+            self.expression.flick_ear(true, -3.0);
+            self.expression.flick_ear(false, -3.0);
+        }
+        let stalk = self.reactions.stalk_t;
+        if stalk > 0.0 {
+            self.hunt_energy = self.hunt_energy.max(stalk * 0.8);
+        }
+        let annoy = ReactionController::hold_env(self.reactions.annoy_sec, reactions::ANNOY_SEC);
+        let nudge =
+            ReactionController::hold_env(self.reactions.nudge_sec, reactions::BREAK_NUDGE_SEC);
+        let greet = ReactionController::hold_env(self.reactions.greet_sec, reactions::GREET_SEC);
+        let nod = ReactionController::bell(self.reactions.nod_sec, reactions::NOD_SEC);
+        let pounce = ReactionController::bell(self.reactions.pounce_sec, reactions::POUNCE_SEC);
+        self.expression.ear_bias = annoy * 0.75 - stalk * 0.3 - nudge * 0.2 - greet * 0.15;
+        self.expression.slow_blink_enabled = self.reactions.flags.slow_blink;
+        self.gaze.override_goal = if force_privacy_pose || self.sleep_t > 0.45 {
+            None
+        } else if nudge > 0.05 || greet > 0.05 {
+            Some(Vec2::new(0.0, -0.08))
+        } else if stalk > 0.2 {
+            let r = self.reactions.cursor_rel;
+            Some(Vec2::new(r.x.clamp(-1.0, 1.0), (r.y * 0.8).clamp(-0.6, 0.9)))
+        } else {
+            None
+        };
         self.hunt_energy *= (-1.4 * dt).exp();
         if self.hunt_energy < 0.01 {
             self.hunt_energy = 0.0;
@@ -730,6 +846,8 @@ impl PetSim {
 
         // Idle fidgets (grooming, tail-tip flicks, ear swivels) in the calm 3..13 s window
         let idle_allowed = self.pose_override == PoseOverride::Auto
+            && self.reactions.flags.idle_fidgets
+            && !self.reactions.is_active()
             && !self.designer_connected
             && !force_privacy_pose
             && !self.expression.pat_active
@@ -737,11 +855,26 @@ impl PetSim {
             && self.expression.yawn_t < 0.05
             && self.sleep_t < 0.1
             && self.hunt_energy < 0.2;
-        self.spring_nan_resets += self.idle.step(dt, self.idle_sec, idle_allowed);
+        if self.pose_override == PoseOverride::Grooming {
+            self.idle.hold_groom();
+            self.spring_nan_resets += self.idle.step(dt, 5.0, true);
+        } else {
+            self.spring_nan_resets += self.idle.step(dt, self.idle_sec, idle_allowed);
+        }
         if let Some(left) = self.idle.take_ear_flick() {
             self.expression.flick_ear(left, 4.6);
         }
         let groom_t = self.idle.groom_t();
+
+        let purring = self.expression.pat_active && !force_privacy_pose;
+        if purring != self.purr_cue_on {
+            self.purr_cue_on = purring;
+            self.reactions.push_sound(if purring {
+                SoundCue::PurrStart
+            } else {
+                SoundCue::PurrStop
+            });
+        }
 
         // Step Action-Following Gaze controller
         self.spring_nan_resets += self.gaze.step(
@@ -854,8 +987,12 @@ impl PetSim {
 
         let squash_goal = if self.expression.pat_active && !force_privacy_pose {
             0.46
+        } else if pounce > 0.01 {
+            -0.32 * pounce
         } else if self.wake_stretch_sec > 0.0 {
             -0.30 * self.wake_stretch_t()
+        } else if nudge > 0.01 {
+            -0.18 * nudge
         } else if self.expression.yawn_t > 0.1 {
             -0.28 * self.expression.yawn_t // Gentle upward stretch during yawn!
         } else {
@@ -884,7 +1021,11 @@ impl PetSim {
             + self.head_squash.pos() * 4.5
             - self.torso_bounce.pos() * 3.6
             - self.expression.yawn_t * 3.0
-            + groom_t * 3.5;
+            + groom_t * 3.5
+            + nod * 5.5
+            + stalk * 7.0
+            - nudge * 2.5
+            - pounce * 6.0;
         self.head_offset.set_target(Vec2::new(head_x_goal, head_y_goal));
         self.spring_nan_resets += self.head_offset.step(dt);
 
@@ -895,6 +1036,11 @@ impl PetSim {
             -0.065 // Polite slight head turn matching averted eyes
         } else if self.expression.yawn_t > 0.1 {
             0.04 * self.expression.yawn_t
+        } else if stalk > 0.05 {
+            // Head cocks toward the stalked cursor
+            self.reactions.cursor_rel.x.clamp(-1.0, 1.0) * 0.09 * stalk
+        } else if greet > 0.01 {
+            0.07 * greet * (self.time_sec * 3.0).sin()
         } else if groom_t > 0.01 {
             // Lean into the raised paw while grooming
             -0.11 * groom_t
@@ -965,7 +1111,10 @@ impl PetSim {
             || self.right_paw_lift.is_active()
             || self.tail_curl.is_active()
             || self.wake_stretch_sec > 0.0
-            || self.hunt_energy > 0.08;
+            || self.hunt_energy > 0.08
+            || self.reactions.pounce_sec > 0.0
+            || self.reactions.nod_sec > 0.0
+            || self.reactions.stalk_t > 0.01;
 
         let privacy_settling = self.tail_curl.is_active()
             || self.left_paw_pos.is_active()
@@ -993,6 +1142,7 @@ impl PetSim {
             PacingStage::Active60
         } else if self.idle_sec < 14.5
             || self.idle.is_active()
+            || self.reactions.is_active()
             || (self.expression.is_hovering_head() && self.sleep_t < 0.3)
         {
             PacingStage::Settling24
@@ -1021,18 +1171,26 @@ impl PetSim {
         } else {
             self.wpm.focus_intensity()
         };
-        let expression = self.expression.resolve_expression(
+        let mut expression = self.expression.resolve_expression(
             force_privacy,
             force_sleep,
             self.sleep_t,
             focus,
         );
+        let greet_t = ReactionController::hold_env(self.reactions.greet_sec, reactions::GREET_SEC);
+        let annoy_t = ReactionController::hold_env(self.reactions.annoy_sec, reactions::ANNOY_SEC);
+        let nod_t = ReactionController::bell(self.reactions.nod_sec, reactions::NOD_SEC);
+        if greet_t > 0.2 && matches!(expression, ExpressionState::Neutral | ExpressionState::Focused) {
+            expression = ExpressionState::HappyPat;
+        }
         // Regular blinks, affectionate slow blinks, and eyes shut while licking a paw
         let blink_close = self
             .expression
             .blink_close()
             .max(self.expression.slow_blink_close() * 0.94)
-            .max(((self.idle.groom_t() - 0.55) / 0.45).clamp(0.0, 1.0) * 0.92);
+            .max(((self.idle.groom_t() - 0.55) / 0.45).clamp(0.0, 1.0) * 0.92)
+            .max(annoy_t * 0.32)
+            .max(nod_t * 0.5);
         let happy_squint = if expression == ExpressionState::HappyPat {
             1.0
         } else {
@@ -1078,7 +1236,7 @@ impl PetSim {
             ear_twitch_r: self.expression.ear_twitch_r.pos().clamp(-0.6, 0.6),
             focus_intensity: focus,
             yawn_t: self.expression.yawn_t,
-            blush_amount: self.expression.blush_amount,
+            blush_amount: self.expression.blush_amount.max(greet_t * 0.7),
             purr_intensity: self.expression.purr_intensity,
             purr_phase: self.expression.purr_phase,
             scratch_spot: self.expression.scratch_spot,
@@ -1099,12 +1257,21 @@ impl PetSim {
             mouse_paw_roll: self.posture.mouse_paw_roll.pos().clamp(-0.45, 0.45),
             tail_curl_t: self.tail_curl.pos().clamp(0.0, 1.08),
             tail_sway_phase: self.tail_phase,
-            tail_swish: self.hunt_energy,
+            tail_swish: self.hunt_energy.max(focus * 0.45),
             pupil_dilation: self.pupil_size,
             wake_stretch_t: self.wake_stretch_t(),
             groom_t: self.idle.groom_t(),
             lick_t: self.idle.licking(),
             tail_flick: self.idle.tail_flick.pos().clamp(-1.5, 1.5),
+            annoy_t,
+            nod_t,
+            greet_t,
+            break_nudge_t: ReactionController::hold_env(
+                self.reactions.nudge_sec,
+                reactions::BREAK_NUDGE_SEC,
+            ),
+            stalk_t: self.reactions.stalk_t,
+            pounce_t: ReactionController::bell(self.reactions.pounce_sec, reactions::POUNCE_SEC),
             privacy_bob: self.privacy_bob,
             privacy_tail_ripple: self.privacy_tail_ripple,
             sleep_t: self.sleep_t,
@@ -1129,7 +1296,7 @@ impl PetSim {
         if self.wake_stretch_sec <= 0.0 {
             return 0.0;
         }
-        let u = 1.0 - self.wake_stretch_sec / WAKE_STRETCH_SEC;
+        let u = 1.0 - self.wake_stretch_sec / self.wake_stretch_total.max(0.01);
         (u * std::f32::consts::PI).sin().clamp(0.0, 1.0)
     }
 }

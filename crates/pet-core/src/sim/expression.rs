@@ -51,6 +51,10 @@ pub struct ExpressionController {
     hover_still_sec: f32,
     slow_blink_elapsed: f32,
     slow_blink_cooldown: f32,
+    /// Set by the host each step: whether slow blinks are enabled.
+    pub slow_blink_enabled: bool,
+    /// Extra ear posture from reactions (`+` flatten/airplane ears, `-` perk forward).
+    pub ear_bias: f32,
 
     // Expressive per-side ear springs
     pub ear_relax_l: Spring1D,
@@ -86,6 +90,8 @@ impl Default for ExpressionController {
             hover_still_sec: 0.0,
             slow_blink_elapsed: -1.0,
             slow_blink_cooldown: 0.0,
+            slow_blink_enabled: true,
+            ear_bias: 0.0,
             ear_relax_l: Spring1D::new(0.0, 12.0, 0.82, 0.004, 0.02),
             ear_relax_r: Spring1D::new(0.0, 12.0, 0.82, 0.004, 0.02),
             ear_twitch_l: Spring1D::new(0.0, 30.0, 0.52, 0.003, 0.02),
@@ -251,6 +257,13 @@ impl ExpressionController {
         }
     }
 
+    /// Designer preview: loop the slow blink.
+    pub fn force_slow_blink(&mut self) {
+        if self.slow_blink_elapsed < 0.0 {
+            self.slow_blink_elapsed = 0.0;
+        }
+    }
+
     pub fn blink_close(&self) -> f32 {
         if self.blink_elapsed >= 0.0 {
             let phase = (self.blink_elapsed / self.blink_duration).clamp(0.0, 1.0);
@@ -371,6 +384,7 @@ impl ExpressionController {
         // Slow blink after the cursor has rested still on the head for ~1.1 s
         const SLOW_BLINK_SEC: f32 = 1.40;
         let can_slow_blink = self.head_hover
+            && self.slow_blink_enabled
             && !force_privacy
             && !force_sleep
             && sleep_t < 0.3
@@ -413,7 +427,7 @@ impl ExpressionController {
                 0.0
             };
             // Ears soften during an affectionate slow blink
-            let g = g + slow_blink * 0.28;
+            let g = g + slow_blink * 0.28 + self.ear_bias;
             (g, g)
         };
         self.ear_relax_l.set_target(ear_goal_l);

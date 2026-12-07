@@ -97,6 +97,112 @@ impl MarkingPattern {
     }
 }
 
+/// Optional wearable drawn on the cat. `Seasonal` resolves by calendar month at render time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Accessory {
+    #[default]
+    None,
+    Bow,
+    BellCollar,
+    Scarf,
+    Beanie,
+    PartyHat,
+    WitchHat,
+    FlowerCrown,
+    Seasonal,
+    #[serde(other)]
+    Unknown,
+}
+
+impl Accessory {
+    pub const ALL: &'static [Accessory] = &[
+        Accessory::None,
+        Accessory::Bow,
+        Accessory::BellCollar,
+        Accessory::Scarf,
+        Accessory::Beanie,
+        Accessory::PartyHat,
+        Accessory::WitchHat,
+        Accessory::FlowerCrown,
+        Accessory::Seasonal,
+    ];
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::None | Self::Unknown => "None",
+            Self::Bow => "Bow",
+            Self::BellCollar => "Bell Collar",
+            Self::Scarf => "Scarf",
+            Self::Beanie => "Beanie",
+            Self::PartyHat => "Party Hat",
+            Self::WitchHat => "Witch Hat",
+            Self::FlowerCrown => "Flower Crown",
+            Self::Seasonal => "Seasonal (auto)",
+        }
+    }
+
+    /// Resolve `Seasonal` for a calendar month `1..=12` (`0` = unknown -> collar).
+    /// Returns the item plus a suggested color for seasonal items.
+    pub fn resolve(self, month: u8, color: Rgb8) -> (Accessory, Rgb8) {
+        match self {
+            Self::Seasonal => match month {
+                12 | 1 => (Self::Beanie, Rgb8::from_hex(0xD64545)),
+                2 => (Self::Bow, Rgb8::from_hex(0xF27BA0)),
+                3..=5 => (Self::FlowerCrown, Rgb8::from_hex(0xF7C948)),
+                10 => (Self::WitchHat, Rgb8::from_hex(0x7A4FD1)),
+                _ => (Self::BellCollar, Rgb8::from_hex(0x3A8DDE)),
+            },
+            Self::Unknown => (Self::None, color),
+            other => (other, color),
+        }
+    }
+}
+
+/// Opt-in/opt-out switches for the cat's autonomous behaviors and reactions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BehaviorConfig {
+    /// Grooming, tail-tip flicks, and ear swivels during calm idle moments.
+    pub idle_fidgets: bool,
+    /// Dilated pupils / tail lashing on fast mouse sweeps, plus stalking & pouncing on a nearby cursor.
+    pub hunting_play: bool,
+    /// Slow blink when the pointer rests on the cat's head.
+    pub slow_blink: bool,
+    /// Ear flatten on Backspace bursts and a satisfied nod on Enter after a typing run.
+    /// Uses only key *type* and timing; never which characters are typed.
+    pub typing_reactions: bool,
+    /// Sleepier late at night, longer stretch on the first wake of the morning.
+    pub time_of_day_mood: bool,
+    /// Happy greeting when you unlock Windows after being away.
+    pub greet_on_unlock: bool,
+    /// Gentle "take a break?" nudge after this many minutes of continuous activity (`0` = off).
+    pub break_reminder_minutes: u32,
+    /// Soft synthesized purr / chirp / meow sounds (off by default).
+    pub sounds_enabled: bool,
+    /// Sound volume `[0.0, 1.0]`.
+    pub sound_volume: f32,
+    #[serde(flatten)]
+    pub unknown_fields: BTreeMap<String, serde_json::Value>,
+}
+
+impl Default for BehaviorConfig {
+    fn default() -> Self {
+        Self {
+            idle_fidgets: true,
+            hunting_play: true,
+            slow_blink: true,
+            typing_reactions: true,
+            time_of_day_mood: true,
+            greet_on_unlock: true,
+            break_reminder_minutes: 0,
+            sounds_enabled: false,
+            sound_volume: 0.5,
+            unknown_fields: BTreeMap::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CatAppearance {
@@ -109,6 +215,8 @@ pub struct CatAppearance {
     pub right_eye_color: Rgb8,
     pub whisker_color: Rgb8,
     pub nose_color: Rgb8,
+    pub accessory: Accessory,
+    pub accessory_color: Rgb8,
     #[serde(flatten)]
     pub unknown_fields: BTreeMap<String, serde_json::Value>,
 }
@@ -125,6 +233,8 @@ impl Default for CatAppearance {
             right_eye_color: Rgb8::from_hex(0xC8F04D),
             whisker_color: Rgb8::from_hex(0xB8BCC4),
             nose_color: Rgb8::from_hex(0x28242B),
+            accessory: Accessory::None,
+            accessory_color: Rgb8::from_hex(0xD64545),
             unknown_fields: BTreeMap::new(),
         }
     }
@@ -314,6 +424,7 @@ pub struct Config {
     pub game_process_denylist: Vec<String>,
     pub anchor: WindowAnchor,
     pub hotkeys: HotkeyConfig,
+    pub behaviors: BehaviorConfig,
     #[serde(flatten)]
     pub unknown_fields: BTreeMap<String, serde_json::Value>,
 }
@@ -338,6 +449,7 @@ impl Default for Config {
             game_process_denylist: Vec::new(),
             anchor: WindowAnchor::default(),
             hotkeys: HotkeyConfig::default(),
+            behaviors: BehaviorConfig::default(),
             unknown_fields: BTreeMap::new(),
         }
     }
@@ -388,6 +500,11 @@ impl Config {
         for s in &mut self.game_process_denylist {
             *s = s.trim().chars().take(64).collect();
         }
+        self.behaviors.break_reminder_minutes = self.behaviors.break_reminder_minutes.min(240);
+        if !self.behaviors.sound_volume.is_finite() {
+            self.behaviors.sound_volume = 0.5;
+        }
+        self.behaviors.sound_volume = self.behaviors.sound_volume.clamp(0.0, 1.0);
     }
 
     pub fn effective_click_through(&self) -> bool {
@@ -810,6 +927,31 @@ mod tests {
         // Unknown user profile resolves cleanly to built-in fallback
         let prof = resolve_profile(&cfg.active_profile_id, &[]);
         assert_eq!(prof.id, "builtin:midnight");
+    }
+
+    #[test]
+    fn behaviors_default_on_except_sounds_and_break_reminder_and_old_configs_load() {
+        let cfg: Config = serde_json::from_str(r#"{"schema_version":1,"scale":1.0}"#).unwrap();
+        assert!(cfg.behaviors.idle_fidgets && cfg.behaviors.slow_blink);
+        assert!(!cfg.behaviors.sounds_enabled);
+        assert_eq!(cfg.behaviors.break_reminder_minutes, 0);
+        let mut bad = Config::default();
+        bad.behaviors.sound_volume = f32::NAN;
+        bad.behaviors.break_reminder_minutes = 99_999;
+        bad.sanitize();
+        assert_eq!(bad.behaviors.sound_volume, 0.5);
+        assert_eq!(bad.behaviors.break_reminder_minutes, 240);
+    }
+
+    #[test]
+    fn seasonal_accessory_resolves_by_month() {
+        let c = Rgb8::new(1, 2, 3);
+        assert_eq!(Accessory::Seasonal.resolve(12, c).0, Accessory::Beanie);
+        assert_eq!(Accessory::Seasonal.resolve(10, c).0, Accessory::WitchHat);
+        assert_eq!(Accessory::Seasonal.resolve(4, c).0, Accessory::FlowerCrown);
+        assert_eq!(Accessory::Bow.resolve(10, c), (Accessory::Bow, c));
+        let p: CatAppearance = serde_json::from_str(r#"{"accessory":"jetpack"}"#).unwrap();
+        assert_eq!(p.accessory, Accessory::Unknown);
     }
 
     #[test]

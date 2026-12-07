@@ -22,6 +22,8 @@ pub struct GazeController {
     idle_look_target: Vec2,
     idle_look_timer: f32,
     rng_state: u32,
+    /// Highest-priority look target set by the host each step (greeting, break nudge, stalking).
+    pub override_goal: Option<Vec2>,
 }
 
 impl Default for GazeController {
@@ -37,6 +39,7 @@ impl Default for GazeController {
             idle_look_target: Vec2::default(),
             idle_look_timer: 3.4,
             rng_state: 0x3C6E_F372,
+            override_goal: None,
         }
     }
 }
@@ -127,6 +130,8 @@ impl GazeController {
             Vec2::new(-0.82, -0.18)
         } else if force_sleep || sleep_t > 0.45 {
             Vec2::new(0.0, 0.20)
+        } else if let Some(g) = self.override_goal {
+            g
         } else if force_awake_neutral {
             Vec2::new(0.0, 0.02)
         } else if pat_active {

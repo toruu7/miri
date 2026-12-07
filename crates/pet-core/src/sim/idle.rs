@@ -64,6 +64,12 @@ impl IdleController {
         self.groom.set_target(0.0);
     }
 
+    /// Designer preview: keep the paw up at the mouth, licking.
+    pub fn hold_groom(&mut self) {
+        self.activity = IdleActivity::Groom;
+        self.elapsed = self.elapsed.min(1.0);
+    }
+
     pub fn take_ear_flick(&mut self) -> Option<bool> {
         self.pending_ear_flick.take()
     }

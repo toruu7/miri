@@ -44,6 +44,21 @@ pub enum PoseOverride {
     Typing,
     Sleep,
     PrivacyCurl,
+    Grooming,
+    Hunting,
+    SlowBlink,
+    Stalking,
+    Greeting,
+}
+
+impl PoseOverride {
+    /// Behavior previews that keep the cat awake and suppress autonomous drift.
+    pub fn is_behavior_preview(self) -> bool {
+        matches!(
+            self,
+            Self::Grooming | Self::Hunting | Self::SlowBlink | Self::Stalking | Self::Greeting
+        )
+    }
 }
 
 /// Effective forced visual poses for one simulation step, shared by the posture, expression,

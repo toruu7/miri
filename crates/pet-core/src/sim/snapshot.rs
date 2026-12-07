@@ -92,6 +92,18 @@ pub struct SimSnapshot {
     pub lick_t: f32,
     /// Idle tail-tip flick offset.
     pub tail_flick: f32,
+    /// Backspace-burst annoyance envelope `[0, 1]` (airplane ears, squint, tail thump).
+    pub annoy_t: f32,
+    /// Satisfied nod after Enter ends a long typing run `[0, 1]`.
+    pub nod_t: f32,
+    /// Unlock greeting envelope `[0, 1]` (happy eyes, heart).
+    pub greet_t: f32,
+    /// "Take a break?" nudge envelope `[0, 1]` (sits tall, looks at you, speech bubble).
+    pub break_nudge_t: f32,
+    /// Crouched stalking of a nearby cursor `[0, 1]`.
+    pub stalk_t: f32,
+    /// Pounce bell `[0, 1]`.
+    pub pounce_t: f32,
     pub privacy_bob: f32,
     pub privacy_tail_ripple: f32,
 
