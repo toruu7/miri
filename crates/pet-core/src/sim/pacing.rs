@@ -45,3 +45,17 @@ pub enum PoseOverride {
     Sleep,
     PrivacyCurl,
 }
+
+/// Effective forced visual poses for one simulation step, shared by the posture, expression,
+/// and gaze controllers instead of a long list of positional `bool` arguments.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PoseFlags {
+    /// Privacy Mode (manual/auto) or the `PrivacyCurl` preview.
+    pub privacy: bool,
+    /// `Sleep` preview.
+    pub sleep: bool,
+    /// `AwakeNeutral` preview (never droops or dozes).
+    pub awake_neutral: bool,
+    /// `Typing` demo preview.
+    pub typing: bool,
+}

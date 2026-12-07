@@ -1,3 +1,4 @@
+use super::pacing::PoseFlags;
 use super::spring::Spring2D;
 use crate::rig::Vec2;
 
@@ -68,19 +69,21 @@ impl GazeController {
         self.eye_gaze.is_active()
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         dt: f32,
         idle_sec: f32,
-        force_privacy: bool,
-        force_sleep: bool,
-        force_awake_neutral: bool,
-        force_typing: bool,
+        pose: PoseFlags,
         pat_active: bool,
         yawn_t: f32,
         sleep_t: f32,
     ) -> u64 {
+        let PoseFlags {
+            privacy: force_privacy,
+            sleep: force_sleep,
+            awake_neutral: force_awake_neutral,
+            typing: force_typing,
+        } = pose;
         if self.typing_gaze_hold_sec > 0.0 {
             self.typing_gaze_hold_sec = (self.typing_gaze_hold_sec - dt).max(0.0);
         }

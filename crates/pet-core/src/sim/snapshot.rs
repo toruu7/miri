@@ -86,6 +86,12 @@ pub struct SimSnapshot {
     pub pupil_dilation: f32,
     /// Post-sleep wake-up stretch bell `[0, 1]`.
     pub wake_stretch_t: f32,
+    /// Idle grooming paw-to-mouth blend `[0, 1]`.
+    pub groom_t: f32,
+    /// Tongue-out lick amount `[0, 1]` while grooming.
+    pub lick_t: f32,
+    /// Idle tail-tip flick offset.
+    pub tail_flick: f32,
     pub privacy_bob: f32,
     pub privacy_tail_ripple: f32,
 

@@ -1,3 +1,4 @@
+use super::pacing::PoseFlags;
 use super::spring::{exp_smooth, Spring1D};
 use crate::rig::Vec2;
 
@@ -153,17 +154,13 @@ impl PostureController {
         self.is_fast_active() || self.floor_rest.is_active()
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn step(
-        &mut self,
-        dt: f32,
-        idle_sec: f32,
-        force_privacy: bool,
-        force_sleep: bool,
-        force_awake_neutral: bool,
-        force_typing: bool,
-        sleep_t: f32,
-    ) -> u64 {
+    pub fn step(&mut self, dt: f32, idle_sec: f32, pose: PoseFlags, sleep_t: f32) -> u64 {
+        let PoseFlags {
+            privacy: force_privacy,
+            sleep: force_sleep,
+            awake_neutral: force_awake_neutral,
+            typing: force_typing,
+        } = pose;
         let mut nan_resets = 0u64;
 
         if self.right_paw_kb_claim_sec > 0.0 {

@@ -31,7 +31,10 @@ pub fn draw_cat_body_and_head(
     // Slow, deeper belly breaths while asleep; a brief upward stretch when waking
     let breath = sim.breath_phase.sin() * 1.4 * (1.0 + sim.sleep_t * 0.45) + purr_swell;
     let bounce = -sim.torso_bounce * 3.4;
+    // Loaf pose: the body settles lower & rounder while the head sinks onto the chest
+    let loaf = smoothstep(sim.sleep_t);
     let sleep_drop = sim.sleep_t * 14.0 - sim.wake_stretch_t * 4.0;
+    let head_sink = loaf * 17.0;
     let squash_y = sim.head_squash * 4.2;
 
     let torso_c = project_25d(
@@ -46,7 +49,7 @@ pub fn draw_cat_body_and_head(
     let head_c = project_25d(
         Vec3::new(
             RigAnchors::HEAD_BASE_CENTER.x + sim.head_offset.x,
-            RigAnchors::HEAD_BASE_CENTER.y + sim.head_offset.y + bounce + sleep_drop + squash_y,
+            RigAnchors::HEAD_BASE_CENTER.y + sim.head_offset.y + bounce + sleep_drop + head_sink + squash_y,
             RigAnchors::HEAD_BASE_CENTER.z,
         ),
         wf,
@@ -70,7 +73,7 @@ pub fn draw_cat_body_and_head(
     );
 
     // Torso path in canvas space; head + inner ears in head-local space transformed by `head_mat`
-    let torso_path = build_torso_path(torso_c, s, breath, sim.sleep_t);
+    let torso_path = build_torso_path(torso_c, s, breath, loaf);
     let (head_local_path, ear_l_inner, ear_r_inner) = build_head_and_ears_local(
         s,
         sim.ear_relax_l,
@@ -144,8 +147,10 @@ pub fn draw_cat_body_and_head(
     // 5. Soft minimal cel-shading volume bands clipped cleanly inside the body mask
     draw_cel_body_shading(pixmap, mask, pal, torso_c, head_c, head_mat, s, aa);
 
-    // 6. Subtle tucked back paws
-    draw_back_paws(pixmap, app, pal, foot_l, foot_r, s, aa);
+    // 6. Subtle tucked back paws (fold away under the loaf while sleeping)
+    if loaf < 0.98 {
+        draw_back_paws(pixmap, app, pal, foot_l, foot_r, s, 1.0 - loaf, aa);
+    }
 
     // 7. Inner ear triangles (very subtle on dark coats so black cat reads as clean matte silhouette)
     let inner_alpha = if pal.is_dark_coat { 0.30 } else { 0.92 };
@@ -222,7 +227,8 @@ pub fn draw_arms_and_paws(
     bbox: &mut BBoxAcc,
 ) {
     let bounce = -sim.torso_bounce * 3.1;
-    let sleep_drop = sim.sleep_t * 10.5 - sim.wake_stretch_t * 2.0;
+    // Shoulders sink with the loaf so the front legs fold into short tucked mittens
+    let sleep_drop = sim.sleep_t * 10.5 + smoothstep(sim.sleep_t) * 16.0 - sim.wake_stretch_t * 2.0;
 
     let left_shoulder = project_25d(
         Vec3::new(
@@ -478,20 +484,23 @@ fn draw_back_paws(
     foot_l: Vec2,
     foot_r: Vec2,
     s: f32,
+    alpha: f32,
     aa: bool,
 ) {
-    let foot_col = match app.marking_pattern {
+    let mut foot_col = match app.marking_pattern {
         MarkingPattern::Tuxedo
         | MarkingPattern::Bicolor
         | MarkingPattern::Mittens
         | MarkingPattern::Siamese => rgb_color(app.marking_color, 1.0),
         _ => pal.base,
     };
-    let edge_col = if pal.is_dark_coat {
+    let mut edge_col = if pal.is_dark_coat {
         pal.rim_sep
     } else {
         pal.outline
     };
+    foot_col.set_alpha(foot_col.alpha() * alpha);
+    edge_col.set_alpha(edge_col.alpha() * alpha);
 
     for &fp in &[foot_l, foot_r] {
         if let Some(p) = ellipse_path(fp.x, fp.y, 7.6 * s, 5.4 * s) {
@@ -678,11 +687,17 @@ fn draw_clipped_coat_markings(
     }
 }
 
-fn build_torso_path(c: Vec2, s: f32, breath: f32, sleep_t: f32) -> Option<Path> {
-    // Sleek upright pear-shaped seated silhouette matching LittleOne (~60% keyboard width)
-    let w_top = (28.5 + breath * 0.40) * s;
-    let w_bot = (43.5 + sleep_t * 5.5 + breath * 0.70) * s;
-    let h_top = (-35.0 + sleep_t * 7.5) * s;
+fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn build_torso_path(c: Vec2, s: f32, breath: f32, loaf: f32) -> Option<Path> {
+    // Sleek upright pear-shaped seated silhouette matching LittleOne (~60% keyboard width),
+    // morphing into a low, rounded bread-loaf when asleep
+    let w_top = (28.5 + loaf * 15.0 + breath * 0.40) * s;
+    let w_bot = (43.5 + loaf * 9.0 + breath * 0.70) * s;
+    let h_top = (-35.0 + loaf * 21.0) * s;
     let h_bot = 46.0 * s;
 
     let mut pb = PathBuilder::new();

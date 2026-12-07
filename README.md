@@ -30,11 +30,21 @@ A lightweight, pure-CPU 2.5D desktop cat companion for Windows 10/11 written in 
 
 ---
 
+## Living Behaviors
+
+- **Idle fidgets** (3–13 s idle): grooms a raised paw with little licks, flicks its tail tip, or swivels an ear.
+- **Sleep:** yawns, then settles into a low bread-loaf pose with paws tucked under its chin, tail wrapped forward, and slow deep breaths. Waking it plays a short stretch.
+- **Mood-driven rhythm:** breathing and tail sway speed up when you type fast or move the mouse quickly, and slow down when it's content or asleep.
+
+---
+
 ## Controls & Shortcuts
 
 ### Mouse Interactions
 - **Drag to Move** *(when unlocked)*: Left-drag anywhere on the cat or desk to reposition across any monitor. Positions are remembered per monitor.
 - **Head Scratching:** Rub the pointer back and forth over the cat's head to make it lean into the touch, flatten its ear, squint, and blush. Works **both when unlocked and while Click-Through Lock is active** (paused if opacity `< 0.15` or Privacy Mode is active).
+- **Slow Blink:** Rest the pointer still on an awake cat's head for about a second and it slow-blinks back at you (the feline "I trust you").
+- **Hunting Instinct:** Fast mouse sweeps and clicks dilate the cat's pupils, perk its ears, and make its tail lash; it calms down within a couple of seconds.
 - **Menu:** Right-click the cat *(when unlocked)* or click the **system tray icon** to switch presets, snap corners, change monitors/scale, toggle privacy/capture stage, or open **Cat Designer**.
 
 ### Global Hotkeys

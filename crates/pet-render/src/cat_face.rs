@@ -180,6 +180,13 @@ pub fn draw_face(
             }
             stroke_path_xf(pixmap, &mouth, pal.yawn_rim, optical_stroke(1.25, s), xf, None, aa);
         }
+    } else if sim.lick_t > 0.05 && sim.expression != ExpressionState::HappyPat {
+        // Little pink tongue darting out toward the raised paw while grooming
+        let lt = sim.lick_t.clamp(0.0, 1.0);
+        if let Some(tongue) = ellipse_path((3.4 + lt * 2.2) * s, (13.8 + lt * 1.6) * s, (2.2 + lt * 0.9) * s, (1.4 + lt * 1.8) * s) {
+            fill_path_xf(pixmap, &tongue, pal.yawn_tongue, xf, None, aa);
+            stroke_path_xf(pixmap, &tongue, pal.yawn_rim, optical_stroke(0.8, s), xf, None, aa);
+        }
     } else if sim.expression == ExpressionState::HappyPat {
         // Warm happy `ω` smile during head patting
         let mut mpb = PathBuilder::new();

@@ -4,7 +4,7 @@ use crate::effects::{draw_popups, draw_sleep_particles};
 use crate::geom::BBoxAcc;
 use crate::palette::{rgb_color, CelPalette};
 use crate::peripherals::{draw_active_keycaps, draw_mouse};
-use crate::tail::{draw_tail_back, draw_tail_front};
+use crate::tail::{draw_privacy_tail_root, draw_tail_back, draw_tail_front};
 use pet_core::{
     BackdropMode, CatProfile, FrameHitboxes, HitRect, SimSnapshot, BASE_CANVAS_H, BASE_CANVAS_W,
     MAX_CANVAS_EDGE_PX,
@@ -123,6 +123,9 @@ impl Renderer {
 
         // Pass 2: Lush tapered organic TailBackSegment (behind torso)
         draw_tail_back(&mut self.pixmap, app, &pal, sim, wf, hf, s, aa, &mut dyn_bbox);
+        if sim.tail_curl_t > 0.08 {
+            draw_privacy_tail_root(&mut self.pixmap, &pal, sim, wf, hf, s, aa, &mut dyn_bbox);
+        }
 
         // Pass 3 & 4: Tight-cropped static desk & sculpted 65% keyboard cache
         let desk_rebuilt = self.desk_cache.ensure_and_blit(&mut self.pixmap, per, opts);
@@ -597,5 +600,44 @@ mod tests {
         }
         renderer.render(&presets[3], &hunt_sim.snapshot(), RenderOptions::default());
         save_png(&out_dir.join("13_pepper_hunting_pupils.png"), 540, 450, renderer.rgba_bytes());
+
+        // 14. Ginger tabby idle grooming: paw raised to mouth, eyes shut, tongue out
+        let mut groom_sim = PetSim::default();
+        let mut groomed = false;
+        'cycles: for _ in 0..12 {
+            groom_sim.on_key_event(PhysicalKey::F, true, &plain_cfg);
+            groom_sim.on_key_event(PhysicalKey::F, false, &plain_cfg);
+            for _ in 0..(13 * 30) {
+                groom_sim.step(1.0 / 30.0);
+                let snap = groom_sim.snapshot();
+                if snap.groom_t > 0.97 && snap.lick_t > 0.6 {
+                    groomed = true;
+                    break 'cycles;
+                }
+            }
+        }
+        assert!(groomed, "expected an idle grooming fidget");
+        renderer.render(&presets[8], &groom_sim.snapshot(), RenderOptions::default());
+        save_png(&out_dir.join("14_ginger_grooming.png"), 540, 450, renderer.rgba_bytes());
+
+        // 15. Midnight natural deep sleep: loaf pose, head resting low, tail wrapped forward
+        let mut loaf_sim = PetSim::default();
+        for _ in 0..(40 * 12) {
+            loaf_sim.step(1.0 / 12.0);
+        }
+        renderer.render(midnight, &loaf_sim.snapshot(), RenderOptions::default());
+        save_png(&out_dir.join("15_midnight_loaf_sleep.png"), 540, 450, renderer.rgba_bytes());
+
+        // 16. Mochi slow blink while the cursor rests still on its head
+        let mut blink_sim = PetSim::default();
+        blink_sim.on_head_scratch(true, 0.1, -0.2, Vec2::new(50.0, 40.0), false, &unlocked);
+        for _ in 0..(18 * 6) {
+            blink_sim.step(1.0 / 60.0);
+            if blink_sim.snapshot().eyelid_close > 0.9 {
+                break;
+            }
+        }
+        renderer.render(mochi, &blink_sim.snapshot(), RenderOptions::default());
+        save_png(&out_dir.join("16_mochi_slow_blink.png"), 540, 450, renderer.rgba_bytes());
     }
 }

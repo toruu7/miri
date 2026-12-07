@@ -1,3 +1,4 @@
+use super::pacing::PoseFlags;
 use super::spring::{exp_smooth, Spring1D};
 use crate::config::{Config, MIN_VISIBLE_OPACITY_INTERACTIVE};
 use crate::rig::Vec2;
@@ -45,6 +46,12 @@ pub struct ExpressionController {
     blink_elapsed: f32,
     double_blink_pending: bool,
 
+    // Affectionate slow blink when the cursor rests still on the head ("cat kiss")
+    head_hover: bool,
+    hover_still_sec: f32,
+    slow_blink_elapsed: f32,
+    slow_blink_cooldown: f32,
+
     // Expressive per-side ear springs
     pub ear_relax_l: Spring1D,
     pub ear_relax_r: Spring1D,
@@ -75,6 +82,10 @@ impl Default for ExpressionController {
             blink_duration: 0.14,
             blink_elapsed: -1.0,
             double_blink_pending: false,
+            head_hover: false,
+            hover_still_sec: 0.0,
+            slow_blink_elapsed: -1.0,
+            slow_blink_cooldown: 0.0,
             ear_relax_l: Spring1D::new(0.0, 12.0, 0.82, 0.004, 0.02),
             ear_relax_r: Spring1D::new(0.0, 12.0, 0.82, 0.004, 0.02),
             ear_twitch_l: Spring1D::new(0.0, 30.0, 0.52, 0.003, 0.02),
@@ -100,6 +111,8 @@ impl ExpressionController {
     }
 
     pub fn on_pointer_leave(&mut self) {
+        self.head_hover = false;
+        self.hover_still_sec = 0.0;
         self.last_hover_pos_dip = None;
         self.last_rub_dir = Vec2::default();
     }
@@ -123,6 +136,8 @@ impl ExpressionController {
             || game_hidden
             || cfg.opacity < MIN_VISIBLE_OPACITY_INTERACTIVE
         {
+            self.head_hover = false;
+            self.hover_still_sec = 0.0;
             self.pat_active = false;
             self.last_hover_pos_dip = None;
             self.last_rub_dir = Vec2::default();
@@ -130,6 +145,8 @@ impl ExpressionController {
             return false;
         }
         if !inside_head {
+            self.head_hover = false;
+            self.hover_still_sec = 0.0;
             self.last_hover_pos_dip = None;
             self.last_rub_dir = Vec2::default();
             if self.pat_hold_sec <= 0.0 {
@@ -140,10 +157,17 @@ impl ExpressionController {
 
         let spot = Vec2::new(norm_u.clamp(-1.0, 1.0), norm_v.clamp(-1.0, 1.0));
         let mut triggered = false;
+        if !self.head_hover {
+            self.head_hover = true;
+            self.hover_still_sec = 0.0;
+        }
         if let Some(prev) = self.last_hover_pos_dip {
             let dx = hover_pos_dip.x - prev.x;
             let dy = hover_pos_dip.y - prev.y;
             let dist = (dx * dx + dy * dy).sqrt();
+            if dist > 3.0 {
+                self.hover_still_sec = 0.0;
+            }
             if dist > 0.6 && dist < 80.0 {
                 let dir = Vec2::new(dx / dist, dy / dist);
                 let prev_len_sq =
@@ -206,6 +230,27 @@ impl ExpressionController {
         )
     }
 
+    /// Whether the cursor currently rests on the head (keeps frames ticking for the slow blink).
+    pub fn is_hovering_head(&self) -> bool {
+        self.head_hover
+    }
+
+    /// Slow-blink eyelid amount `[0, 1]`: 0.45 s close, 0.35 s hold, 0.6 s open.
+    pub fn slow_blink_close(&self) -> f32 {
+        let e = self.slow_blink_elapsed;
+        if e < 0.0 {
+            0.0
+        } else if e < 0.45 {
+            let u = e / 0.45;
+            u * u * (3.0 - 2.0 * u)
+        } else if e < 0.80 {
+            1.0
+        } else {
+            let u = (1.0 - (e - 0.80) / 0.60).clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        }
+    }
+
     pub fn blink_close(&self) -> f32 {
         if self.blink_elapsed >= 0.0 {
             let phase = (self.blink_elapsed / self.blink_duration).clamp(0.0, 1.0);
@@ -222,6 +267,7 @@ impl ExpressionController {
             || self.purr_intensity > 0.02
             || self.ear_twitch_l.is_active()
             || self.ear_twitch_r.is_active()
+            || self.slow_blink_elapsed >= 0.0
     }
 
     pub fn is_any_active(&self) -> bool {
@@ -231,18 +277,21 @@ impl ExpressionController {
             || self.yawn_t > 0.01
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         dt: f32,
         idle_sec: f32,
-        force_privacy: bool,
-        force_sleep: bool,
-        force_awake_neutral: bool,
+        pose: PoseFlags,
         designer_connected: bool,
         focus_intensity: f32,
         sleep_t: f32,
     ) -> u64 {
+        let PoseFlags {
+            privacy: force_privacy,
+            sleep: force_sleep,
+            awake_neutral: force_awake_neutral,
+            ..
+        } = pose;
         let mut nan_resets = 0u64;
 
         // Head-pat decay
@@ -319,6 +368,32 @@ impl ExpressionController {
             }
         }
 
+        // Slow blink after the cursor has rested still on the head for ~1.1 s
+        const SLOW_BLINK_SEC: f32 = 1.40;
+        let can_slow_blink = self.head_hover
+            && !force_privacy
+            && !force_sleep
+            && sleep_t < 0.3
+            && !pat_vis
+            && self.yawn_t < 0.05;
+        if self.slow_blink_cooldown > 0.0 {
+            self.slow_blink_cooldown = (self.slow_blink_cooldown - dt).max(0.0);
+        }
+        if self.slow_blink_elapsed >= 0.0 {
+            self.slow_blink_elapsed += dt;
+            if self.slow_blink_elapsed >= SLOW_BLINK_SEC || force_privacy || pat_vis {
+                self.slow_blink_elapsed = -1.0;
+                self.slow_blink_cooldown = 3.5;
+                self.hover_still_sec = 0.0;
+            }
+        } else if can_slow_blink {
+            self.hover_still_sec += dt;
+            if self.hover_still_sec >= 1.1 && self.slow_blink_cooldown <= 0.0 {
+                self.slow_blink_elapsed = 0.0;
+            }
+        }
+        let slow_blink = self.slow_blink_close();
+
         // Per-side ear posture springs (flatten the scratched side more when scratching!)
         let (ear_goal_l, ear_goal_r) = if pat_vis {
             let u = self.scratch_spot.map(|s| s.x.clamp(-1.0, 1.0)).unwrap_or(0.0);
@@ -337,6 +412,8 @@ impl ExpressionController {
             } else {
                 0.0
             };
+            // Ears soften during an affectionate slow blink
+            let g = g + slow_blink * 0.28;
             (g, g)
         };
         self.ear_relax_l.set_target(ear_goal_l);

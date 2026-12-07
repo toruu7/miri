@@ -69,9 +69,12 @@ impl RigAnchors {
     pub const IDLE_FLOOR_PAW_LEFT: Vec3 = Vec3::new(9.5, 49.0, 4.0);
     pub const IDLE_FLOOR_PAW_RIGHT: Vec3 = Vec3::new(-17.5, 49.0, 4.0);
 
-    /// Cozy sleep tucked front paws.
-    pub const SLEEP_PAW_LEFT: Vec3 = Vec3::new(16.0, 40.0, 2.0);
-    pub const SLEEP_PAW_RIGHT: Vec3 = Vec3::new(-24.0, 40.0, 2.0);
+    /// Loaf-pose sleep: front paws tucked together just under the lowered chin.
+    pub const SLEEP_PAW_LEFT: Vec3 = Vec3::new(8.0, 26.0, 10.0);
+    pub const SLEEP_PAW_RIGHT: Vec3 = Vec3::new(-16.0, 26.0, 10.0);
+
+    /// Idle grooming: left front paw raised beside the mouth.
+    pub const GROOM_PAW_LEFT: Vec3 = Vec3::new(9.0, -30.0, 14.0);
 
     /// Hidden behind-tail typing paw anchors during Privacy Mode.
     pub const PRIVACY_PAW_LEFT: Vec3 = Vec3::new(20.0, 56.0, 10.0);

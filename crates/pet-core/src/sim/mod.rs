@@ -1,5 +1,6 @@
 pub mod expression;
 pub mod gaze;
+pub mod idle;
 pub mod pacing;
 pub mod posture;
 pub mod privacy;
@@ -9,7 +10,8 @@ pub mod wpm;
 
 pub use expression::{ExpressionController, ExpressionState};
 pub use gaze::GazeController;
-pub use pacing::{PacingStage, PoseOverride};
+pub use idle::{IdleActivity, IdleController};
+pub use pacing::{PacingStage, PoseFlags, PoseOverride};
 pub use posture::{PostureController, PostureMode, IDLE_FLOOR_REST_SEC};
 pub use privacy::{PrivacyLease, PrivacySource};
 pub use snapshot::{FloatingPopup, SimSnapshot, SleepParticle};
@@ -47,6 +49,7 @@ pub struct PetSim {
     posture: PostureController,
     gaze: GazeController,
     expression: ExpressionController,
+    idle: IdleController,
     wpm: WpmTracker,
     privacy_lease: PrivacyLease,
 
@@ -109,6 +112,7 @@ impl Default for PetSim {
             posture: PostureController::default(),
             gaze: GazeController::default(),
             expression: ExpressionController::default(),
+            idle: IdleController::default(),
             wpm: WpmTracker::default(),
             privacy_lease: PrivacyLease::default(),
             left_paw_target: left_rest,
@@ -316,6 +320,7 @@ impl PetSim {
         }
         self.idle_sec = 0.0;
         self.expression.cancel_yawn_and_reset_idle_cycle();
+        self.idle.cancel();
         if !self.game_hidden && !self.session_locked && !self.display_off {
             self.pacing = PacingStage::Active60;
         }
@@ -444,13 +449,17 @@ impl PetSim {
             .anon_salt
             .wrapping_mul(1_664_525)
             .wrapping_add(1_013_904_223);
-        let x = 18.0 + kb_x * 86.0 + jitter;
+        // Badges launch from the struck key and drift out into a lane beside the cat
+        // (viewer-right for the cat's left paw, viewer-left for its right paw) so they
+        // never sit on top of the chest or face.
+        let x = 18.0 + kb_x * 86.0 + jitter * 0.4;
+        let lane_x = if kb_x >= 0.0 { 96.0 } else { -118.0 } + jitter * 0.5;
         self.popups.push(FloatingPopup {
             label: label.to_string(),
             x,
-            y: 44.0,
-            vx: jitter * 0.55,
-            vy: -48.0,
+            y: 52.0,
+            vx: (lane_x - x) * POPUP_DRAG,
+            vy: -72.0,
             age: 0.0,
             ttl: 0.68,
             wide,
@@ -535,6 +544,18 @@ impl PetSim {
         if triggered {
             self.head_squash.impulse(6.2);
             self.wake_active();
+        } else if inside_head
+            && self.pacing == PacingStage::Parked0
+            && self.sleep_t < 0.3
+            && !self.is_privacy_active()
+            && !self.game_hidden
+            && !self.session_locked
+            && !self.display_off
+        {
+            // Resting the cursor on an awake cat keeps frames ticking for the slow blink
+            // without resetting its idle timer.
+            self.pacing = PacingStage::Settling24;
+            self.dirty = true;
         }
         triggered || self.expression.pat_active
     }
@@ -577,6 +598,12 @@ impl PetSim {
         let force_sleep_pose = self.pose_override == PoseOverride::Sleep;
         let force_awake_neutral = self.pose_override == PoseOverride::AwakeNeutral;
         let force_typing_pose = self.pose_override == PoseOverride::Typing;
+        let pose = PoseFlags {
+            privacy: force_privacy_pose,
+            sleep: force_sleep_pose,
+            awake_neutral: force_awake_neutral,
+            typing: force_typing_pose,
+        };
 
         if force_typing_pose {
             let beat = (self.time_sec * 6.5) as u32;
@@ -649,7 +676,8 @@ impl PetSim {
             p.age += dt;
             p.x += p.vx * dt;
             p.y += p.vy * dt;
-            p.vy += 95.0 * dt;
+            p.vy += 62.0 * dt;
+            p.vx *= (-POPUP_DRAG * dt).exp();
         }
         self.popups.retain(|p| p.age < p.ttl);
 
@@ -687,37 +715,39 @@ impl PetSim {
         self.privacy_tail_ripple = pripple;
 
         // Step Posture controller (7.5 s floor rest, right-paw arbitration, mouse clicks/scroll)
-        self.spring_nan_resets += self.posture.step(
-            dt,
-            self.idle_sec,
-            force_privacy_pose,
-            force_sleep_pose,
-            force_awake_neutral,
-            force_typing_pose,
-            self.sleep_t,
-        );
+        self.spring_nan_resets += self.posture.step(dt, self.idle_sec, pose, self.sleep_t);
 
         // Step Expression controller (yawn 14.5-16.9 s, head-pat purr+blush, blink, ear springs)
         self.spring_nan_resets += self.expression.step(
             dt,
             self.idle_sec,
-            force_privacy_pose,
-            force_sleep_pose,
-            force_awake_neutral,
+            pose,
             self.designer_connected,
             // Ears perk forward both when concentrating and when stalking the cursor
             focus.max(self.hunt_energy * 0.9),
             self.sleep_t,
         );
 
+        // Idle fidgets (grooming, tail-tip flicks, ear swivels) in the calm 3..13 s window
+        let idle_allowed = self.pose_override == PoseOverride::Auto
+            && !self.designer_connected
+            && !force_privacy_pose
+            && !self.expression.pat_active
+            && !self.expression.is_hovering_head()
+            && self.expression.yawn_t < 0.05
+            && self.sleep_t < 0.1
+            && self.hunt_energy < 0.2;
+        self.spring_nan_resets += self.idle.step(dt, self.idle_sec, idle_allowed);
+        if let Some(left) = self.idle.take_ear_flick() {
+            self.expression.flick_ear(left, 4.6);
+        }
+        let groom_t = self.idle.groom_t();
+
         // Step Action-Following Gaze controller
         self.spring_nan_resets += self.gaze.step(
             dt,
             self.idle_sec,
-            force_privacy_pose,
-            force_sleep_pose,
-            force_awake_neutral,
-            force_typing_pose,
+            pose,
             self.expression.pat_active,
             self.expression.yawn_t,
             self.sleep_t,
@@ -756,6 +786,18 @@ impl PetSim {
                     self.left_paw_target
                 }
             }
+        };
+        // Grooming lifts the left front paw to the mouth with small lick bobs
+        let left_dest = if groom_t > 0.001 {
+            let lick = self.idle.licking();
+            let mouth = Vec3::new(
+                RigAnchors::GROOM_PAW_LEFT.x - lick * 1.5,
+                RigAnchors::GROOM_PAW_LEFT.y + lick * 3.0,
+                RigAnchors::GROOM_PAW_LEFT.z,
+            );
+            left_dest.lerp(mouth, groom_t)
+        } else {
+            left_dest
         };
 
         let right_dest = match self.posture.mode {
@@ -841,7 +883,8 @@ impl PetSim {
             + scratch_lean.y
             + self.head_squash.pos() * 4.5
             - self.torso_bounce.pos() * 3.6
-            - self.expression.yawn_t * 3.0;
+            - self.expression.yawn_t * 3.0
+            + groom_t * 3.5;
         self.head_offset.set_target(Vec2::new(head_x_goal, head_y_goal));
         self.spring_nan_resets += self.head_offset.step(dt);
 
@@ -852,6 +895,9 @@ impl PetSim {
             -0.065 // Polite slight head turn matching averted eyes
         } else if self.expression.yawn_t > 0.1 {
             0.04 * self.expression.yawn_t
+        } else if groom_t > 0.01 {
+            // Lean into the raised paw while grooming
+            -0.11 * groom_t
         } else if self.sleep_t > 0.05 {
             // Head lolls gently to one side while dozing
             gaze.x * 0.06 * (1.0 - self.sleep_t) + 0.085 * self.sleep_t
@@ -893,8 +939,8 @@ impl PetSim {
             if self.drowsy_z_spawn_accum >= 1.2 && self.sleep_particles.len() < 4 {
                 self.drowsy_z_spawn_accum = 0.0;
                 self.sleep_particles.push(SleepParticle {
-                    x: 42.0,
-                    y: -78.0,
+                    x: 38.0,
+                    y: -78.0 + self.sleep_t * 26.0,
                     age: 0.0,
                     ttl: 2.6,
                     scale: 0.75,
@@ -945,7 +991,10 @@ impl PetSim {
             }
         } else if fast_springs_active || self.idle_sec < 1.5 {
             PacingStage::Active60
-        } else if self.idle_sec < 14.5 {
+        } else if self.idle_sec < 14.5
+            || self.idle.is_active()
+            || (self.expression.is_hovering_head() && self.sleep_t < 0.3)
+        {
             PacingStage::Settling24
         } else if self.idle_sec < 60.0
             || !self.sleep_particles.is_empty()
@@ -978,7 +1027,12 @@ impl PetSim {
             self.sleep_t,
             focus,
         );
-        let blink_close = self.expression.blink_close();
+        // Regular blinks, affectionate slow blinks, and eyes shut while licking a paw
+        let blink_close = self
+            .expression
+            .blink_close()
+            .max(self.expression.slow_blink_close() * 0.94)
+            .max(((self.idle.groom_t() - 0.55) / 0.45).clamp(0.0, 1.0) * 0.92);
         let happy_squint = if expression == ExpressionState::HappyPat {
             1.0
         } else {
@@ -1048,6 +1102,9 @@ impl PetSim {
             tail_swish: self.hunt_energy,
             pupil_dilation: self.pupil_size,
             wake_stretch_t: self.wake_stretch_t(),
+            groom_t: self.idle.groom_t(),
+            lick_t: self.idle.licking(),
+            tail_flick: self.idle.tail_flick.pos().clamp(-1.5, 1.5),
             privacy_bob: self.privacy_bob,
             privacy_tail_ripple: self.privacy_tail_ripple,
             sleep_t: self.sleep_t,
@@ -1063,6 +1120,8 @@ impl PetSim {
 /// Resting pupil dilation in `[0, 1]` (0 = narrow slit-oval, 1 = fully round "hunting" pupils).
 pub const PUPIL_REST: f32 = 0.30;
 const WAKE_STRETCH_SEC: f32 = 1.1;
+/// Horizontal drag on Showcase pop-ups so they ease into their side lane.
+const POPUP_DRAG: f32 = 6.0;
 
 impl PetSim {
     /// Smooth `0 -> 1 -> 0` bell over the wake-up stretch.
@@ -1351,6 +1410,98 @@ mod tests {
             sim.step(1.0 / 60.0);
         }
         assert_eq!(sim.snapshot().wake_stretch_t, 0.0);
+    }
+
+    #[test]
+    fn idle_window_plays_grooming_and_tail_flicks_without_touching_lifecycle() {
+        let mut sim = PetSim::default();
+        let cfg = Config::default();
+        let (mut saw_groom, mut saw_flick) = (false, false);
+        for _ in 0..10 {
+            sim.on_key_event(PhysicalKey::F, true, &cfg);
+            sim.on_key_event(PhysicalKey::F, false, &cfg);
+            for _ in 0..(13 * 30) {
+                sim.step(1.0 / 30.0);
+                let s = sim.snapshot();
+                saw_groom |= s.groom_t > 0.9 && s.lick_t > 0.3 && s.eyelid_close > 0.5;
+                saw_flick |= s.tail_flick.abs() > 0.3;
+            }
+        }
+        assert!(saw_groom && saw_flick, "groom {saw_groom} flick {saw_flick}");
+
+        // Any keystroke cancels a fidget and the full lifecycle still parks
+        sim.on_key_event(PhysicalKey::J, true, &cfg);
+        sim.step(1.0 / 60.0);
+        assert!(!sim.idle.is_grooming());
+        sim.on_key_event(PhysicalKey::J, false, &cfg);
+        for _ in 0..(70 * 12) {
+            sim.step(1.0 / 12.0);
+        }
+        assert_eq!(sim.pacing(), PacingStage::Parked0);
+        assert_eq!(sim.snapshot().groom_t, 0.0);
+        assert_eq!(sim.spring_nan_resets(), 0);
+    }
+
+    #[test]
+    fn resting_cursor_on_head_triggers_slow_blink_but_rubbing_does_not() {
+        let cfg = Config::default();
+        let mut sim = PetSim::default();
+        sim.on_head_scratch(true, 0.0, -0.2, Vec2::new(40.0, 30.0), false, &cfg);
+        let mut peak = 0.0f32;
+        for _ in 0..120 {
+            sim.step(1.0 / 60.0);
+            peak = peak.max(sim.snapshot().eyelid_close);
+        }
+        assert!(peak > 0.9, "expected slow blink, peak eyelid {peak}");
+
+        // Leaving the head stops it
+        sim.on_head_scratch(false, 0.0, 0.0, Vec2::new(200.0, 200.0), false, &cfg);
+        assert!(!sim.expression.is_hovering_head());
+
+        // Constantly moving cursor (not still) never slow-blinks
+        let mut moving = PetSim::default();
+        let mut max_lid = 0.0f32;
+        for i in 0..120 {
+            let x = 40.0 + (i % 6) as f32 * 4.0;
+            moving.on_head_scratch(true, 0.0, -0.2, Vec2::new(x, 30.0 + (i % 2) as f32 * 4.0), false, &cfg);
+            moving.step(1.0 / 60.0);
+            if !moving.snapshot().patting_active {
+                max_lid = max_lid.max(moving.expression.slow_blink_close());
+            }
+        }
+        assert_eq!(max_lid, 0.0);
+
+        // Hovering an awake parked cat wakes rendering without resetting its idle timer
+        let mut parked = PetSim::default();
+        parked.set_pose_override(PoseOverride::AwakeNeutral);
+        parked.set_pose_override(PoseOverride::Auto);
+        for _ in 0..(15 * 12) {
+            parked.step(1.0 / 12.0);
+        }
+        let idle_before = parked.idle_sec;
+        parked.pacing = PacingStage::Parked0;
+        parked.sleep_t = 0.0;
+        parked.on_head_scratch(true, 0.0, -0.2, Vec2::new(40.0, 30.0), false, &cfg);
+        assert_eq!(parked.pacing(), PacingStage::Settling24);
+        assert!(parked.idle_sec >= idle_before);
+    }
+
+    #[test]
+    fn showcase_popups_drift_into_side_lanes_away_from_the_body() {
+        let cfg = Config {
+            showcase_mode: true,
+            show_floating_popups: true,
+            ..Config::default()
+        };
+        let mut sim = PetSim::default();
+        sim.on_key_event(PhysicalKey::G, true, &cfg); // near the middle of the board
+        sim.on_key_event(PhysicalKey::H, true, &cfg);
+        for _ in 0..24 {
+            sim.step(1.0 / 60.0);
+        }
+        for p in &sim.snapshot().popups {
+            assert!(p.x > 70.0 || p.x < -90.0, "popup still over the body at x={}", p.x);
+        }
     }
 
     #[test]
