@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: toruu7.Miri
+PackageVersion: <VERSION>
+PackageLocale: en-US
+Publisher: toruu7
+PublisherUrl: https://github.com/toruu7
+PackageName: Desktop Cat Companion (miri)
+PackageUrl: https://github.com/toruu7/miri
+License: MIT
+LicenseUrl: https://github.com/toruu7/miri/blob/main/LICENSE
+ShortDescription: A lightweight pure-CPU 2.5D desktop cat that types along with you.
+Description: |-
+  A tiny cel-shaded cat that sits on your desktop, types along with you, tracks your cursor,
+  purrs when you scratch its head, naps when you're idle, and curls its tail over the
+  keyboard for privacy. Pure CPU rendering, near-zero idle cost.
+Tags:
+  - cat
+  - desktop-pet
+  - overlay
+  - streaming
+ReleaseNotesUrl: https://github.com/toruu7/miri/releases/tag/v<VERSION>
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

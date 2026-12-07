@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: toruu7.Miri
+PackageVersion: <VERSION>
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: cat-overlay.exe
+    PortableCommandAlias: miri
+  - RelativeFilePath: cat-designer.exe
+    PortableCommandAlias: miri-designer
+MinimumOSVersion: 10.0.17763.0
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/toruu7/miri/releases/download/v<VERSION>/miri-v<VERSION>-windows-x86_64.zip
+    InstallerSha256: <SHA256>
+ManifestType: installer
+ManifestVersion: 1.6.0

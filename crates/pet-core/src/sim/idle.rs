@@ -149,7 +149,7 @@ impl IdleController {
                     }
                 }
                 IdleActivity::EarFlick => {
-                    self.pending_ear_flick = Some(self.next_rand() % 2 == 0);
+                    self.pending_ear_flick = Some(self.next_rand().is_multiple_of(2));
                     self.finish();
                 }
             }

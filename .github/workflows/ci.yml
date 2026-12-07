@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows build, clippy & tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests (includes golden-image diff)
+        run: cargo test --workspace --locked
+      - name: Upload golden diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-diff-windows
+          path: target/golden-diff/
+          if-no-files-found: ignore
+      - name: Render budget (release)
+        run: cargo test --release -p pet-render --test golden --locked -- --ignored --nocapture
+
+  portable:
+    name: Linux core & renderer tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy (platform-independent crates)
+        run: cargo clippy -p pet-core -p pet-render --all-targets --locked -- -D warnings
+      - name: Tests (includes golden-image diff)
+        run: cargo test -p pet-core -p pet-render --locked
+      - name: Upload golden diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-diff-linux
+          path: target/golden-diff/
+          if-no-files-found: ignore

@@ -1,0 +1,32 @@
+{
+    "version": "0.1.0",
+    "description": "Lightweight pure-CPU 2.5D desktop cat companion that types along with you.",
+    "homepage": "https://github.com/toruu7/miri",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/toruu7/miri/releases/download/v0.1.0/miri-v0.1.0-windows-x86_64.zip",
+            "hash": "<SHA256>"
+        }
+    },
+    "bin": [
+        ["cat-overlay.exe", "miri"],
+        ["cat-designer.exe", "miri-designer"]
+    ],
+    "shortcuts": [
+        ["cat-overlay.exe", "Desktop Cat Companion"],
+        ["cat-designer.exe", "Cat Designer"]
+    ],
+    "persist_note": "Settings live in %APPDATA%\\DesktopCat and survive updates.",
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/toruu7/miri/releases/download/v$version/miri-v$version-windows-x86_64.zip",
+                "hash": {
+                    "url": "$url.sha256"
+                }
+            }
+        }
+    }
+}

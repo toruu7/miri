@@ -34,7 +34,16 @@ A lightweight, pure-CPU 2.5D desktop cat companion for Windows 10/11 written in 
 
 - **Idle fidgets** (3–13 s idle): grooms a raised paw with little licks, flicks its tail tip, or swivels an ear.
 - **Sleep:** yawns, then settles into a low bread-loaf pose with paws tucked under its chin, tail wrapped forward, and slow deep breaths. Waking it plays a short stretch.
-- **Mood-driven rhythm:** breathing and tail sway speed up when you type fast or move the mouse quickly, and slow down when it's content or asleep.
+- **Mood-driven rhythm:** breathing and tail sway speed up when you type fast or move the mouse quickly, and slow down when it's content or asleep. The tail swishes while you're in a typing flow.
+- **Typing reactions:** a burst of Backspaces flattens its ears in sympathy; pressing Enter after a long run earns an approving nod. Only key *types* are used, never characters.
+- **Stalk & pounce:** leave the cursor lingering near (not on) the cat and it crouches low and wiggles its rear; click while it's stalking and it pounces.
+- **Time of day:** dozes off sooner late at night and gives a longer stretch on its first wake of the morning.
+- **Unlock greeting:** after you've been away for a minute or more, it greets you with happy eyes, a blush, and a little heart.
+- **Break reminder (opt-in):** after a long continuous typing streak it pops a gentle *BREAK?* bubble.
+- **Sounds (opt-in, off by default):** a soft purr while you scratch its head, a chirp when it greets or pounces, and a meow for the break reminder — synthesized at runtime, no audio files.
+- **Accessories:** bow, bell collar, scarf, beanie, party hat, witch hat, flower crown, or *Seasonal* (changes with the month).
+
+Every behavior can be switched off from the tray's **Behaviors** submenu or in Cat Designer → *Window & Privacy*.
 
 ---
 
@@ -61,7 +70,7 @@ A lightweight, pure-CPU 2.5D desktop cat companion for Windows 10/11 written in 
 
 ## Cat Designer (`cat-designer.exe`)
 
-Launch **Cat Designer** from the tray menu or with `Ctrl+Alt+D` to preview poses live, customize fur & marking patterns, adjust keyboard/mouse themes, configure privacy/opacity/scale/fullscreen-hide behavior, or inspect diagnostics. Closing Designer exits its process completely so zero UI memory stays resident.
+Launch **Cat Designer** from the tray menu or with `Ctrl+Alt+D` to preview poses live (including *Groom, Hunt, Stalk, Slow Blink,* and *Greet*), customize fur & marking patterns and accessories, toggle living behaviors and sounds, adjust keyboard/mouse themes, configure privacy/opacity/scale/fullscreen-hide behavior, or inspect diagnostics. Closing Designer exits its process completely so zero UI memory stays resident.
 
 ![Desktop Cat Designer](docs/screenshots/cat-designer.png)
 
@@ -108,15 +117,21 @@ Settings and custom profiles are stored under your Windows user profile:
 ## Building from Source
 
 ### Prerequisites (Windows)
-- **Rust `1.91+`** with the **`x86_64-pc-windows-gnu`** toolchain
-- **MinGW-w64 / LLVM-MinGW `windres`** on `PATH` *(used by `build.rs` to embed `PerMonitorV2` + `asInvoker` `app.manifest` resources into both binaries)*
+- **Rust `1.95+`** — either the default **MSVC** toolchain (the manifest is embedded by the linker) or a **GNU / GNU-LLVM** toolchain with **MinGW-w64 / LLVM-MinGW `windres`** on `PATH` *(used by `build.rs` to embed the `PerMonitorV2` + `asInvoker` `app.manifest` into both binaries)*
 
 ```powershell
 # Optional: ensure Rust GNU toolchain & windres are on PATH
 rustup default stable-x86_64-pc-windows-gnu
 
-# Run workspace unit tests (exports 12 visual inspection PNGs to %TEMP%\desktop_cat_golden)
+# Run workspace tests: unit tests, golden-image regression check (crates/pet-render/tests/golden),
+# and inspection PNGs exported to %TEMP%\desktop_cat_golden
 cargo test --workspace
+
+# After an intentional visual change, refresh the goldens (diffs land in target\golden-diff)
+$env:UPDATE_GOLDEN = 1; cargo test -p pet-render --test golden; Remove-Item Env:UPDATE_GOLDEN
+
+# Render-cost budget check (release)
+cargo test --release -p pet-render --test golden -- --ignored --nocapture
 
 # Build optimized release binaries (both .exe files must stay in the same folder)
 cargo build --release --workspace
@@ -130,6 +145,12 @@ On non-Windows hosts (Linux/macOS), the pure-Rust core and renderer crates can s
 ```sh
 cargo test -p pet-core -p pet-render
 ```
+
+---
+
+## Releases & Packaging
+
+Tagging `vX.Y.Z` runs [`.github/workflows/release.yml`](.github/workflows/release.yml): tests, release build, optional Authenticode signing (when the `SIGN_CERT_PFX_BASE64` / `SIGN_CERT_PASSWORD` secrets exist), zip + SHA256, and a draft GitHub Release. winget and Scoop manifest templates live in [`packaging/`](packaging/README.md).
 
 ---
 

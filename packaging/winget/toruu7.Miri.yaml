@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.6.0.schema.json
+# Template: copy to manifests/t/toruu7/Miri/<version>/ in a fork of microsoft/winget-pkgs,
+# replace <VERSION> and <SHA256> (from the release's .zip.sha256), then validate with
+#   winget validate --manifest <folder>
+PackageIdentifier: toruu7.Miri
+PackageVersion: <VERSION>
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

@@ -10,7 +10,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.91"
+rust-version = "1.95"
 authors = ["toru"]
 license = "MIT"
 description = "Low-overhead pure-CPU 2.5D Windows desktop cat companion"

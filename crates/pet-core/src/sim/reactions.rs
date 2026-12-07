@@ -188,13 +188,13 @@ impl ReactionController {
     /// First wake of the day during the morning gets a longer stretch.
     pub fn take_morning_wake(&mut self) -> bool {
         match self.clock {
-            Some(c) if self.flags.time_of_day_mood && (5.0..11.0).contains(&c.local_hour) => {
-                if self.last_morning_day != Some(c.day_index) {
-                    self.last_morning_day = Some(c.day_index);
-                    true
-                } else {
-                    false
-                }
+            Some(c)
+                if self.flags.time_of_day_mood
+                    && (5.0..11.0).contains(&c.local_hour)
+                    && self.last_morning_day != Some(c.day_index) =>
+            {
+                self.last_morning_day = Some(c.day_index);
+                true
             }
             _ => false,
         }

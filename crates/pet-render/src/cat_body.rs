@@ -500,6 +500,7 @@ fn draw_cel_body_shading(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_back_paws(
     pixmap: &mut Pixmap,
     app: &CatAppearance,

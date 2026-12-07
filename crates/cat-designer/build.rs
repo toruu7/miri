@@ -8,6 +8,12 @@ fn main() {
         .join("app.manifest")
         .to_string_lossy()
         .replace('\\', "/");
+    // MSVC toolchains embed the manifest directly through the linker
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{manifest_abs}");
+        return;
+    }
     if let Err(e) = std::fs::write(&rc_path, format!("1 24 \"{manifest_abs}\"\n")) {
         println!("cargo:warning=failed to write generated app.rc: {e}");
         return;

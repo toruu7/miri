@@ -695,10 +695,8 @@ impl PetSim {
                     self.pounce_impulse();
                 }
             }
-            PoseOverride::Greeting => {
-                if self.reactions.greet_sec <= 0.0 {
-                    self.reactions.start_greeting();
-                }
+            PoseOverride::Greeting if self.reactions.greet_sec <= 0.0 => {
+                self.reactions.start_greeting();
             }
             _ => {}
         }
